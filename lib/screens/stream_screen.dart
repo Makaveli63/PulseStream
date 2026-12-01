@@ -308,10 +308,15 @@ class _StreamScreenState extends State<StreamScreen> {
     if (!mounted) return;
     switch (e.type) {
       case 'connected':
+        _sessionStart = DateTime.now();
         setState(() => _phase = _Phase.streaming);
         _statsTimer?.cancel();
         _statsTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-          if (mounted && _showStats) setState(() => _stats = core.stats());
+          if (!mounted) return;
+          final s = core.stats();
+          final lost = s.framesLost - _stats.framesLost;
+          _recentLoss = (_recentLoss * 0.6) + (lost > 0 ? lost : 0);
+          setState(() => _stats = s);
         });
         _focus.requestFocus();
       case 'login_pin':
@@ -466,6 +471,24 @@ class _StreamScreenState extends State<StreamScreen> {
   }
 
   bool _micOn = false;
+  DateTime? _sessionStart;
+  double _recentLoss = 0; // decaying count of lost frames
+
+  /// 0 = good, 1 = average, 2 = poor
+  int get _quality {
+    final rtt = _stats.rttMs;
+    if (_recentLoss > 3 || rtt > 90) return 2;
+    if (_recentLoss > 0.5 || rtt > 40) return 1;
+    return 0;
+  }
+
+  String get _playTime {
+    final start = _sessionStart;
+    if (start == null) return '';
+    final d = DateTime.now().difference(start);
+    final h = d.inHours, m = d.inMinutes % 60;
+    return h > 0 ? '$h h ${m.toString().padLeft(2, '0')}' : '$m min';
+  }
 
   Future<void> _openMenu() async {
     _keyboard.reset();
@@ -496,7 +519,7 @@ class _StreamScreenState extends State<StreamScreen> {
                             const SizedBox(height: 2),
                             Text(
                               _phase == _Phase.streaming
-                                  ? '${state.settings.resolution.label} · ${state.settings.fps} i/s'
+                                  ? '${state.settings.resolution.label} · ${state.settings.fps} i/s · ${const ['Connexion excellente', 'Connexion moyenne', 'Connexion faible'][_quality]}${_playTime.isEmpty ? '' : ' · en jeu depuis $_playTime'}'
                                   : _status,
                               style: G.caption,
                             ),
@@ -654,6 +677,8 @@ class _StreamScreenState extends State<StreamScreen> {
                   onBack: () => Navigator.of(context).pop(),
                 ),
               if (_phase == _Phase.streaming && _showTouch) TouchControls(opacity: state.settings.touchOpacity),
+              if (_phase == _Phase.streaming && !_showStats && _quality > 0)
+                Positioned(top: 12, right: 12, child: _QualityBadge(poor: _quality == 2)),
               if (_phase == _Phase.streaming && _showStats)
                 Positioned(left: 12, top: 12, child: StatsOverlay(stats: _stats)),
               if (_phase != _Phase.ended)
@@ -877,4 +902,33 @@ class _Ended extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Small warning shown only when the connection degrades (hidden when all is well).
+class _QualityBadge extends StatelessWidget {
+  const _QualityBadge({required this.poor});
+
+  final bool poor;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = poor ? G.red : const Color(0xFFFFD60A);
+    return IgnorePointer(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: ShapeDecoration(
+          shape: const StadiumBorder(),
+          color: Color.alphaBlend(color.withValues(alpha: 0.18), Colors.black.withValues(alpha: 0.55)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(poor ? Icons.signal_wifi_bad_rounded : Icons.network_wifi_2_bar_rounded, size: 15, color: color),
+            const SizedBox(width: 5),
+            Text(poor ? 'Connexion faible' : 'Connexion moyenne', style: G.caption.copyWith(color: color)),
+          ],
+        ),
+      ),
+    );
+  }
 }

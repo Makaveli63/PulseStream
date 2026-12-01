@@ -28,6 +28,9 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     state.startDiscovery();
     state.refreshPsnDevices();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _autoResume();
+    });
   }
 
   @override
@@ -36,7 +39,22 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<void> _play(RegisteredConsole c) => _stream(StreamScreen(console: c));
+  Future<void> _play(RegisteredConsole c) {
+    state.settings.lastConsoleMac = c.mac;
+    state.saveSettings();
+    return _stream(StreamScreen(console: c));
+  }
+
+  static bool _resumed = false; // only once per app launch
+
+  void _autoResume() {
+    if (_resumed) return;
+    _resumed = true;
+    final mac = state.settings.lastConsoleMac;
+    if (!state.settings.autoResume || mac == null) return;
+    final c = state.consoles.where((e) => e.mac == mac).firstOrNull;
+    if (c != null) _play(c);
+  }
 
   Future<void> _stream(Widget screen) async {
     state.stopDiscovery();

@@ -297,6 +297,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: 'Sort la console du mode repos avant de jouer',
               trailing: GlassSwitch(value: s.autoWake, onChanged: (v) => _update(() => s.autoWake = v)),
             ),
+            GlassRow(
+              icon: Icons.play_circle_fill_rounded,
+              iconColor: G.accent,
+              title: 'Reprendre au lancement',
+              subtitle: 'Se connecte directement à la dernière console, comme le PS Portal',
+              trailing: GlassSwitch(value: s.autoResume, onChanged: (v) => _update(() => s.autoResume = v)),
+            ),
           ],
         ),
         GlassSection(

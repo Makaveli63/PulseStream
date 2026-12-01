@@ -50,6 +50,8 @@ class AppSettings {
     s.mobileProfile = j['mobile_profile'] as bool? ?? true;
     s.mobileBitrateKbps = j['mobile_bitrate'] as int? ?? 8000;
     s.fullEffects = j['full_effects'] as bool? ?? false;
+    s.autoResume = j['auto_resume'] as bool? ?? false;
+    s.lastConsoleMac = j['last_console'] as String?;
     return s;
   }
 
@@ -99,6 +101,10 @@ class AppSettings {
   int mobileBitrateKbps = 8000;
   static const superResStrength = [0.0, 0.35, 0.65, 1.0];
 
+  /// Opens the last console played on straight away at launch (like the PS Portal).
+  bool autoResume = false;
+  String? lastConsoleMac;
+
   int get effectiveBitrate => bitrateKbps > 0 ? bitrateKbps : resolution.defaultBitrate;
 
   Map<String, dynamic> toJson() => {
@@ -126,5 +132,7 @@ class AppSettings {
     'mobile_profile': mobileProfile,
     'mobile_bitrate': mobileBitrateKbps,
     'full_effects': fullEffects,
+    'auto_resume': autoResume,
+    'last_console': lastConsoleMac,
   };
 }
