@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:playbridge/ui/glass.dart';
 import 'package:playbridge/widgets/touch_controls.dart';
 
 void main() {
@@ -14,6 +15,6 @@ void main() {
       ),
     ));
     expect(find.text('L2'), findsOneWidget);
-    expect(find.text('✕'), findsOneWidget);
+    expect(find.byType(PsSymbolIcon), findsNWidgets(4));
   });
 }
