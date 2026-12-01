@@ -71,6 +71,12 @@ set(PB_SAVED_PROJECT_SOURCE_DIR "${PROJECT_SOURCE_DIR}")
 set(PROJECT_SOURCE_DIR "${CHIAKI_DIR}")
 add_subdirectory("${CHIAKI_DIR}/third-party" "${CMAKE_CURRENT_BINARY_DIR}/chiaki-third-party" EXCLUDE_FROM_ALL)
 
+# gf-complete calls __cpuidex without including <intrin.h>: MSVC accepts it,
+# clang-cl does not. Force-include the header instead of patching the submodule.
+if(MSVC AND TARGET gf_complete)
+	target_compile_options(gf_complete PRIVATE /FIintrin.h)
+endif()
+
 add_definitions(
 	-DCHIAKI_VERSION_MAJOR=${CHIAKI_VERSION_MAJOR}
 	-DCHIAKI_VERSION_MINOR=${CHIAKI_VERSION_MINOR}
