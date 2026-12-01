@@ -1,79 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- PulseStream: the four face buttons in controller order on a pearl-white
+       squircle (triangle top, square left, circle right, cross bottom). -->
   <defs>
-    <!-- night-blue base with neon blue/violet/pink light -->
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0B1A6E"/>
-      <stop offset="0.55" stop-color="#3A1696"/>
-      <stop offset="1" stop-color="#7A1270"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#DDE3EE"/>
     </linearGradient>
-    <radialGradient id="blue" cx="0.25" cy="0.2" r="0.7">
-      <stop offset="0" stop-color="#2E8BFF" stop-opacity="0.85"/>
-      <stop offset="1" stop-color="#2E8BFF" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="pink" cx="0.9" cy="0.95" r="0.65">
-      <stop offset="0" stop-color="#FF3D8B" stop-opacity="0.75"/>
-      <stop offset="1" stop-color="#FF3D8B" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.50"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.12"/>
-    </linearGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/>
-      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.15"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.6"/>
-    </linearGradient>
-    <linearGradient id="pulse" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#7FD6FF" stop-opacity="0"/>
-      <stop offset="0.15" stop-color="#7FD6FF" stop-opacity="1"/>
-      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="1"/>
-      <stop offset="0.85" stop-color="#FF8FC4" stop-opacity="1"/>
-      <stop offset="1" stop-color="#FF8FC4" stop-opacity="0"/>
-    </linearGradient>
-    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="24"/>
+    <filter id="sh" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14"/>
     </filter>
-    <filter id="glow" x="-10%" y="-60%" width="120%" height="220%">
-      <feGaussianBlur stdDeviation="12"/>
-    </filter>
-    <!-- controller silhouette (generic, rounded grips) -->
-    <path id="pad" d="M352 400 H672 C752 400 800 450 820 530 L852 660 C872 740 790 790 734 742 L668 684 Q650 668 626 668 H398 Q374 668 356 684 L290 742 C234 790 152 740 172 660 L204 530 C224 450 272 400 352 400 Z"/>
-    <clipPath id="padClip"><use href="#pad"/></clipPath>
   </defs>
-
-  <!-- squircle -->
   <rect width="1024" height="1024" rx="230" fill="url(#bg)"/>
-  <rect width="1024" height="1024" rx="230" fill="url(#blue)"/>
-  <rect width="1024" height="1024" rx="230" fill="url(#pink)"/>
-
-  <!-- pulse (the stream) behind the controller -->
-  <path d="M120 285 H370 L412 225 L458 350 L506 175 L548 285 H904"
-        fill="none" stroke="#9FDBFF" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"
-        opacity="0.55" filter="url(#glow)"/>
-  <path d="M120 285 H370 L412 225 L458 350 L506 175 L548 285 H904"
-        fill="none" stroke="url(#pulse)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
-
-  <!-- glass controller -->
-  <use href="#pad" fill="#080330" opacity="0.5" filter="url(#shadow)" transform="translate(0 26)"/>
-  <use href="#pad" fill="url(#glass)"/>
-  <g clip-path="url(#padClip)">
-    <ellipse cx="480" cy="410" rx="380" ry="110" fill="#FFFFFF" opacity="0.18"/>
+  <g stroke-width="44" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- soft shadows -->
+    <g opacity="0.22" filter="url(#sh)" transform="translate(0 18)" stroke="#334">
+      <path d="M512 236 L594 378 L430 378 Z"/>
+      <rect x="244" y="438" width="148" height="148" rx="18"/>
+      <circle cx="706" cy="512" r="76"/>
+      <path d="M454 650 l116 116 M570 650 l-116 116"/>
+    </g>
+    <!-- triangle (top) -->
+    <path d="M512 236 L594 378 L430 378 Z" stroke="#2BD4A8"/>
+    <!-- square (left) -->
+    <rect x="244" y="438" width="148" height="148" rx="18" stroke="#E26BD7"/>
+    <!-- circle (right) -->
+    <circle cx="706" cy="512" r="76" stroke="#FF4F6D"/>
+    <!-- cross (bottom) -->
+    <path d="M454 650 l116 116 M570 650 l-116 116" stroke="#4E8DFF"/>
   </g>
-  <use href="#pad" fill="none" stroke="url(#rim)" stroke-width="8"/>
-
-  <!-- d-pad -->
-  <g fill="#FFFFFF">
-    <rect x="300" y="480" width="34" height="112" rx="11"/>
-    <rect x="261" y="519" width="112" height="34" rx="11"/>
-  </g>
-  <!-- face buttons -->
-  <g fill="none" stroke="#FFFFFF" stroke-width="12">
-    <circle cx="712" cy="488" r="20"/>
-    <circle cx="668" cy="536" r="20"/>
-    <circle cx="756" cy="536" r="20"/>
-    <circle cx="712" cy="584" r="20"/>
-  </g>
-  <!-- sticks -->
-  <circle cx="418" cy="610" r="34" fill="#FFFFFF" opacity="0.9"/>
-  <circle cx="606" cy="610" r="34" fill="#FFFFFF" opacity="0.9"/>
 </svg>
