@@ -188,6 +188,10 @@ PB_API void pb_video_set_frame_listener(PBFrameListener listener, void *user);
 PB_API int32_t pb_video_acquire_frame(const uint8_t **rgba, int32_t *width, int32_t *height);
 PB_API void pb_video_release_frame(void);
 
+/** Apple platforms: latest decoded frame as a retained CVPixelBufferRef
+ *  (or NULL), for Flutter's copyPixelBuffer. */
+PB_API void *pb_video_copy_pixel_buffer(void);
+
 #ifdef __cplusplus
 }
 #endif

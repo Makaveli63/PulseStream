@@ -54,7 +54,8 @@ void main() {
             lastGame: GameInfo(
               titleId: 'PPSA03420',
               name: 'Grand Theft Auto V',
-              imageUrl: 'https://image.api.playstation.com/vulcan/ap/rnd/202203/0302/bZ1JTRXzoyl3hkcsloKcCgdB.jpg?w=1280',
+              imageUrl: 'file:///tmp/claude-0/-home-user/aca1612d-6567-5ed5-8fe2-89e10add6ee1/scratchpad/gta_art.jpg',
+              logoUrl: 'file:///tmp/claude-0/-home-user/aca1612d-6567-5ed5-8fe2-89e10add6ee1/scratchpad/gta_logo.png',
               playedAt: DateTime(2026, 12, 1),
             )),
         RegisteredConsole(

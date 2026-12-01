@@ -486,7 +486,10 @@ class StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-    decoration: ShapeDecoration(shape: const StadiumBorder(), color: color.withValues(alpha: 0.16)),
+    decoration: ShapeDecoration(
+      shape: const StadiumBorder(),
+      color: Color.alphaBlend(color.withValues(alpha: 0.18), Colors.black.withValues(alpha: 0.55)),
+    ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [

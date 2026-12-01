@@ -160,13 +160,60 @@ jobs:
           name: PulseStream-windows-x64
           path: PulseStream-windows-x64.zip
 
+  ios:
+    name: iOS (IPA non signée)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: chiaki-ng submodules
+        run: git -C packages/playbridge_core/src/chiaki-ng submodule update --init --depth 1 $CHIAKI_SUBMODULES
+
+      - name: Tools
+        run: |
+          brew install ninja protobuf || true
+          python3 -m pip install --break-system-packages --upgrade protobuf grpcio-tools
+          python3 -c "import google.protobuf; print('protobuf', google.protobuf.__version__)"
+          xcodebuild -version
+
+      - name: Build native core (iOS arm64)
+        run: ./scripts/build_core_ios.sh
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Build app
+        run: |
+          flutter pub get
+          flutter build ios --release --no-codesign
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/PulseStream.app
+          zip -qry PulseStream.ipa Payload
+          ls -la PulseStream.ipa
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: PulseStream-ios
+          path: PulseStream.ipa
+
   # Every push to main refreshes the "latest" pre-release, so the newest
   # APK / PC builds can be downloaded from the Releases page without a
   # GitHub account. Tags v* produce regular releases.
   release:
     name: GitHub release
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, android, windows]
+    # publish whatever succeeded (the iOS build must not hold back Android/PC)
+    if: >-
+      !cancelled() && needs.android.result == 'success' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [linux, android, windows, ios]
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
@@ -186,7 +233,8 @@ jobs:
 
           - **Android** : PulseStream.apk (autorisez l'installation d'applications inconnues)
           - **Windows** : PulseStream-windows-x64.zip (décompressez puis lancez PulseStream.exe)
-          - **Linux** : PulseStream-linux-x64.tar.gz"
+          - **Linux** : PulseStream-linux-x64.tar.gz
+          - **iPhone / iPad** : PulseStream.ipa (non signée : installez-la avec AltStore ou Sideloadly)"
 
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')

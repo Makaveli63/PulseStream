@@ -19,7 +19,7 @@ endif()
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-if(ANDROID)
+if(ANDROID OR IOS)
 	set(PB_DEFAULT_EXTERNAL ON)
 	set(PB_DEFAULT_SDL OFF)
 else()
@@ -51,6 +51,10 @@ set(CHIAKI_USE_SYSTEM_JERASURE OFF)
 set(CHIAKI_USE_SYSTEM_NANOPB OFF)
 set(CHIAKI_USE_SYSTEM_CURL OFF)
 set(CHIAKI_ENABLE_ANDROID ${ANDROID}) # only disables libevent inside lib/
+if(IOS)
+	# libevent is built below (FetchContent) and linked by hand
+	set(CHIAKI_ENABLE_ANDROID ON)
+endif()
 
 option(CHIAKI_LIB_OPENSSL_EXTERNAL_PROJECT "Build OpenSSL from source" ${PB_DEFAULT_EXTERNAL})
 option(CHIAKI_LIB_JSONC_EXTERNAL_PROJECT "Build json-c from source" ${PB_DEFAULT_EXTERNAL})
@@ -62,7 +66,9 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(PYTHON_EXECUTABLE "${Python3_EXECUTABLE}")
 set(Python_EXECUTABLE "${Python3_EXECUTABLE}")
 
-if(CHIAKI_LIB_OPENSSL_EXTERNAL_PROJECT)
+if(IOS)
+	include("${PB_SRC_DIR}/cmake/iOSDeps.cmake") # OpenSSL + libevent for iPhone
+elseif(CHIAKI_LIB_OPENSSL_EXTERNAL_PROJECT)
 	include(OpenSSLExternalProject)
 endif()
 
@@ -91,6 +97,10 @@ if(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT)
 endif()
 
 add_subdirectory("${CHIAKI_DIR}/lib" "${CMAKE_CURRENT_BINARY_DIR}/chiaki-lib" EXCLUDE_FROM_ALL)
+if(IOS)
+	target_include_directories(chiaki-lib PRIVATE ${PB_LIBEVENT_INCLUDE_DIRS})
+	target_link_libraries(chiaki-lib event_core_static)
+endif()
 set(PROJECT_SOURCE_DIR "${PB_SAVED_PROJECT_SOURCE_DIR}")
 
 #############################################################################
@@ -128,7 +138,11 @@ set(PB_SOURCES
 	"${PB_SRC_DIR}/pb_core.c"
 	"${PB_SRC_DIR}/pb_audio.c")
 
-if(ANDROID)
+if(IOS)
+	list(APPEND PB_SOURCES
+		"${PB_SRC_DIR}/pb_video_apple.c"
+		"${PB_SRC_DIR}/pb_gamepad_sdl.c") # no SDL: stubs (controllers handled by the iOS plugin)
+elseif(ANDROID)
 	list(APPEND PB_SOURCES
 		"${PB_SRC_DIR}/pb_android.h"
 		"${PB_SRC_DIR}/pb_video_android.c"
@@ -139,7 +153,13 @@ else()
 		"${PB_SRC_DIR}/pb_gamepad_sdl.c")
 endif()
 
-add_library(playbridge_core SHARED ${PB_SOURCES})
+if(IOS)
+	# iOS apps link native code statically; the plugin force-loads it so that
+	# dart:ffi finds the symbols in the process (DynamicLibrary.process()).
+	add_library(playbridge_core STATIC ${PB_SOURCES})
+else()
+	add_library(playbridge_core SHARED ${PB_SOURCES})
+endif()
 set_target_properties(playbridge_core PROPERTIES
 	C_VISIBILITY_PRESET hidden
 	OUTPUT_NAME playbridge_core)
@@ -148,7 +168,11 @@ target_include_directories(playbridge_core INTERFACE "${PB_SRC_DIR}")
 target_compile_definitions(playbridge_core PRIVATE PB_BUILDING_CORE)
 target_link_libraries(playbridge_core PRIVATE chiaki-lib ${PB_OPUS_TARGET})
 
-if(ANDROID)
+if(IOS)
+	target_link_libraries(playbridge_core PRIVATE
+		"-framework VideoToolbox" "-framework CoreMedia" "-framework CoreVideo"
+		"-framework AudioToolbox" "-framework AVFoundation" "-framework CoreFoundation")
+elseif(ANDROID)
 	find_library(PB_LIB_LOG log)
 	find_library(PB_LIB_MEDIANDK mediandk)
 	find_library(PB_LIB_ANDROID android)

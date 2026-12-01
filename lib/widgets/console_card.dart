@@ -56,7 +56,7 @@ class ConsoleCard extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: [Color(0x33000000), Color(0x66000000), Color(0xE6000000)],
+                    colors: [Color(0x66000000), Color(0x55000000), Color(0xE6000000)],
                     stops: [0, 0.45, 1],
                   ),
                 ),
@@ -105,9 +105,9 @@ class ConsoleCard extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 44, maxWidth: 220),
-                          child: Image.network(
-                            last!.logoUrl!,
+                          constraints: const BoxConstraints(maxHeight: 40, maxWidth: 220),
+                          child: Image(
+                            image: gameImageProvider(last!.logoUrl!),
                             fit: BoxFit.contain,
                             alignment: Alignment.centerLeft,
                             errorBuilder: (_, _, _) => const SizedBox.shrink(),

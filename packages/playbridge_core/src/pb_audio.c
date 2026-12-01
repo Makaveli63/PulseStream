@@ -9,6 +9,10 @@
 
 #include <opus.h>
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -161,7 +165,21 @@ static void audio_header_cb(ChiakiAudioHeader *header, void *user)
 	cfg.dataCallback = data_callback;
 	cfg.performanceProfile = ma_performance_profile_low_latency;
 	cfg.periodSizeInMilliseconds = 10;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	// iOS: play even with the silent switch on, mixed with nothing else.
+	static ma_context ctx;
+	static bool ctx_ready = false;
+	if(!ctx_ready)
+	{
+		ma_context_config cc = ma_context_config_init();
+		cc.coreaudio.sessionCategory = ma_ios_session_category_playback;
+		cc.coreaudio.sessionCategoryOptions = 0;
+		ctx_ready = ma_context_init(NULL, 0, &cc, &ctx) == MA_SUCCESS;
+	}
+	if(ma_device_init(ctx_ready ? &ctx : NULL, &cfg, &g_audio.device) != MA_SUCCESS)
+#else
 	if(ma_device_init(NULL, &cfg, &g_audio.device) != MA_SUCCESS)
+#endif
 	{
 		CHIAKI_LOGE(&pb_log, "Failed to open audio output device");
 		return;

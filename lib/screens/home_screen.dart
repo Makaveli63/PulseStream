@@ -189,7 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisCount: columns,
                   mainAxisSpacing: 18,
                   crossAxisSpacing: 18,
-                  mainAxisExtent: 236,
+                  mainAxisExtent: 262,
                 ),
                 itemCount: n,
                 itemBuilder: (context, i) {

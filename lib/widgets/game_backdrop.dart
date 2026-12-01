@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
 import '../services/app_state.dart';
 import '../ui/glass.dart';
+
+/// Network image provider; `file://` URLs (design previews) load from disk.
+ImageProvider gameImageProvider(String url) =>
+    url.startsWith('file://') ? FileImage(File(Uri.parse(url).toFilePath())) : NetworkImage(url);
 
 /// Network image that fades in, and simply shows nothing on error.
 class GameImage extends StatelessWidget {
@@ -20,9 +25,8 @@ class GameImage extends StatelessWidget {
     // Performance mode: decode a tiny version and let the GPU upscale it,
     // which looks like a heavy blur but costs nothing per frame.
     final cheapBlur = blur > 0 && G.lite;
-    Widget img = Image.network(
-      url,
-      cacheWidth: cheapBlur ? 40 : null,
+    Widget img = Image(
+      image: ResizeImage.resizeIfNeeded(cheapBlur ? 40 : null, null, gameImageProvider(url)),
       fit: BoxFit.cover,
       alignment: alignment,
       gaplessPlayback: true,

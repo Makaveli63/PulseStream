@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// iOS side of PulseStream: video texture (VideoToolbox frames, zero copy),
+// game controllers (GameController: DualSense, DualShock 4, Xbox, Backbone,
+// Kishi...), rumble (CoreHaptics), screen wake lock, network type.
+// Session control goes through dart:ffi (DynamicLibrary.process()).
+
+#import "PlaybridgeCorePlugin.h"
+
+#import <CoreHaptics/CoreHaptics.h>
+#import <CoreVideo/CoreVideo.h>
+#import <GameController/GameController.h>
+#import <SystemConfiguration/SystemConfiguration.h>
+#import <UIKit/UIKit.h>
+#import <netinet/in.h>
+
+#include "pb_core.h"
+
+// Same bit values as ChiakiControllerButton
+enum {
+  PBCross = 1 << 0, PBMoon = 1 << 1, PBBox = 1 << 2, PBPyramid = 1 << 3,
+  PBLeft = 1 << 4, PBRight = 1 << 5, PBUp = 1 << 6, PBDown = 1 << 7,
+  PBL1 = 1 << 8, PBR1 = 1 << 9, PBL3 = 1 << 10, PBR3 = 1 << 11,
+  PBOptions = 1 << 12, PBShare = 1 << 13, PBTouchpad = 1 << 14, PBPS = 1 << 15,
+  PBAnalogL2 = 1 << 16, PBAnalogR2 = 1 << 17,
+};
+
+// ---------------------------------------------------------------------------
+
+@interface PBVideoTexture : NSObject <FlutterTexture>
+@end
+
+@implementation PBVideoTexture
+- (CVPixelBufferRef _Nullable)copyPixelBuffer {
+  return (CVPixelBufferRef)pb_video_copy_pixel_buffer();
+}
+@end
+
+// ---------------------------------------------------------------------------
+
+@interface PlaybridgeCorePlugin ()
+@property(nonatomic, weak) NSObject<FlutterTextureRegistry> *textures;
+@property(nonatomic, strong) PBVideoTexture *texture;
+@property(nonatomic) int64_t textureId;
+@property(nonatomic) BOOL capture;
+@property(nonatomic) BOOL swapConfirm;
+@property(nonatomic, strong) NSMutableDictionary<NSValue *, CHHapticEngine *> *engines API_AVAILABLE(ios(14.0));
+@end
+
+static void PBOnFrame(void *user) {
+  PlaybridgeCorePlugin *plugin = (__bridge PlaybridgeCorePlugin *)user;
+  NSObject<FlutterTextureRegistry> *textures = plugin.textures;
+  int64_t tid = plugin.textureId;
+  if (textures && tid >= 0) [textures textureFrameAvailable:tid];
+}
+
+@implementation PlaybridgeCorePlugin
+
++ (void)registerWithRegistrar:(NSObject<FlutterPluginRegistrar> *)registrar {
+  FlutterMethodChannel *channel = [FlutterMethodChannel methodChannelWithName:@"playbridge_core"
+                                                              binaryMessenger:[registrar messenger]];
+  PlaybridgeCorePlugin *instance = [[PlaybridgeCorePlugin alloc] init];
+  instance.textures = [registrar textures];
+  instance.textureId = -1;
+  [registrar addMethodCallDelegate:instance channel:channel];
+  [instance startControllerWatch];
+}
+
+- (void)disposeVideo {
+  pb_video_set_frame_listener(NULL, NULL);
+  if (self.textureId >= 0) [self.textures unregisterTexture:self.textureId];
+  self.textureId = -1;
+  self.texture = nil;
+}
+
+- (void)handleMethodCall:(FlutterMethodCall *)call result:(FlutterResult)result {
+  NSString *m = call.method;
+  if ([m isEqualToString:@"createVideoTexture"]) {
+    [self disposeVideo];
+    self.texture = [[PBVideoTexture alloc] init];
+    self.textureId = [self.textures registerTexture:self.texture];
+    pb_video_set_frame_listener(PBOnFrame, (__bridge void *)self);
+    result(@(self.textureId));
+  } else if ([m isEqualToString:@"disposeVideoTexture"]) {
+    [self disposeVideo];
+    result(nil);
+  } else if ([m isEqualToString:@"setKeepScreenOn"]) {
+    [UIApplication sharedApplication].idleTimerDisabled = [call.arguments boolValue];
+    result(nil);
+  } else if ([m isEqualToString:@"setGamepadCapture"]) {
+    self.capture = [call.arguments boolValue];
+    if (!self.capture) pb_input_set_state(PB_INPUT_SOURCE_PLATFORM, 0, 0, 0, 0, 0, 0, 0);
+    result(nil);
+  } else if ([m isEqualToString:@"setSwapConfirm"]) {
+    self.swapConfirm = [call.arguments boolValue];
+    result(nil);
+  } else if ([m isEqualToString:@"connectedGamepads"]) {
+    NSMutableArray *names = [NSMutableArray array];
+    for (GCController *c in [GCController controllers]) {
+      if (c.extendedGamepad) [names addObject:c.vendorName ?: @"Manette"];
+    }
+    result(names);
+  } else if ([m isEqualToString:@"rumble"]) {
+    NSDictionary *args = call.arguments;
+    [self rumbleLeft:[args[@"left"] intValue] right:[args[@"right"] intValue]];
+    result(nil);
+  } else if ([m isEqualToString:@"networkInfo"]) {
+    result([self networkInfo]);
+  } else if ([m isEqualToString:@"setFullscreen"]) {
+    result(nil);
+  } else {
+    result(FlutterMethodNotImplemented);
+  }
+}
+
+// ------------------------------------------------------------- controllers
+
+- (void)startControllerWatch {
+  [[NSNotificationCenter defaultCenter] addObserver:self
+                                           selector:@selector(controllerConnected:)
+                                               name:GCControllerDidConnectNotification
+                                             object:nil];
+  for (GCController *c in [GCController controllers]) [self setupController:c];
+  [GCController startWirelessControllerDiscoveryWithCompletionHandler:nil];
+}
+
+- (void)controllerConnected:(NSNotification *)note {
+  [self setupController:note.object];
+}
+
+- (void)setupController:(GCController *)controller {
+  GCExtendedGamepad *pad = controller.extendedGamepad;
+  if (!pad) return;
+  __weak PlaybridgeCorePlugin *weakSelf = self;
+  pad.valueChangedHandler = ^(GCExtendedGamepad *gp, GCControllerElement *element) {
+    [weakSelf pushGamepad:gp];
+  };
+  GCMotion *motion = controller.motion;
+  if (motion) {
+    if (@available(iOS 14.0, *)) {
+      if (motion.sensorsRequireManualActivation) motion.sensorsActive = YES;
+    }
+    motion.valueChangedHandler = ^(GCMotion *mo) {
+      if (!weakSelf.capture) return;
+      GCRotationRate r = mo.rotationRate;
+      GCAcceleration g = mo.gravity, u = mo.userAcceleration;
+      pb_input_motion((float)r.x, (float)r.y, (float)r.z, (float)(g.x + u.x), (float)(g.y + u.y),
+                      (float)(g.z + u.z));
+    };
+  }
+}
+
+static int16_t PBAxis(float v) {
+  float c = v < -1 ? -1 : (v > 1 ? 1 : v);
+  return (int16_t)(c * 32767.0f);
+}
+
+- (void)pushGamepad:(GCExtendedGamepad *)gp {
+  if (!self.capture) return;
+  uint32_t b = 0;
+  BOOL swap = self.swapConfirm;
+  if (gp.buttonA.pressed) b |= swap ? PBMoon : PBCross;
+  if (gp.buttonB.pressed) b |= swap ? PBCross : PBMoon;
+  if (gp.buttonX.pressed) b |= PBBox;
+  if (gp.buttonY.pressed) b |= PBPyramid;
+  if (gp.dpad.left.pressed) b |= PBLeft;
+  if (gp.dpad.right.pressed) b |= PBRight;
+  if (gp.dpad.up.pressed) b |= PBUp;
+  if (gp.dpad.down.pressed) b |= PBDown;
+  if (gp.leftShoulder.pressed) b |= PBL1;
+  if (gp.rightShoulder.pressed) b |= PBR1;
+  if (gp.leftThumbstickButton.pressed) b |= PBL3;
+  if (gp.rightThumbstickButton.pressed) b |= PBR3;
+  if (gp.buttonMenu.pressed) b |= PBOptions;
+  if (gp.buttonOptions.pressed) b |= PBShare;
+  if (gp.buttonHome.pressed) b |= PBPS;
+  if (@available(iOS 14.0, *)) {
+    if ([gp isKindOfClass:[GCDualShockGamepad class]] && ((GCDualShockGamepad *)gp).touchpadButton.pressed)
+      b |= PBTouchpad;
+  }
+  if (@available(iOS 14.5, *)) {
+    if ([gp isKindOfClass:[GCDualSenseGamepad class]] && ((GCDualSenseGamepad *)gp).touchpadButton.pressed)
+      b |= PBTouchpad;
+  }
+  uint8_t l2 = (uint8_t)(gp.leftTrigger.value * 255.0f);
+  uint8_t r2 = (uint8_t)(gp.rightTrigger.value * 255.0f);
+  if (l2) b |= PBAnalogL2;
+  if (r2) b |= PBAnalogR2;
+  // GameController: up is +1; PlayStation: up is negative
+  pb_input_set_state(PB_INPUT_SOURCE_PLATFORM, b, l2, r2, PBAxis(gp.leftThumbstick.xAxis.value),
+                     PBAxis(-gp.leftThumbstick.yAxis.value), PBAxis(gp.rightThumbstick.xAxis.value),
+                     PBAxis(-gp.rightThumbstick.yAxis.value));
+}
+
+- (void)rumbleLeft:(int)left right:(int)right API_AVAILABLE(ios(14.0)) {
+  float intensity = MAX(left, right) / 255.0f;
+  if (!self.engines) self.engines = [NSMutableDictionary dictionary];
+  for (GCController *c in [GCController controllers]) {
+    GCDeviceHaptics *haptics = c.haptics;
+    if (!haptics) continue;
+    NSValue *key = [NSValue valueWithNonretainedObject:c];
+    CHHapticEngine *engine = self.engines[key];
+    if (!engine) {
+      engine = [haptics createEngineWithLocality:GCHapticsLocalityDefault];
+      if (!engine) continue;
+      [engine startAndReturnError:nil];
+      self.engines[key] = engine;
+    }
+    [engine stopWithCompletionHandler:nil];
+    [engine startAndReturnError:nil];
+    if (intensity <= 0.01f) continue;
+    CHHapticEventParameter *p = [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticIntensity
+                                                                              value:intensity];
+    CHHapticEvent *ev = [[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticContinuous
+                                                      parameters:@[ p ]
+                                                    relativeTime:0
+                                                        duration:5.0];
+    CHHapticPattern *pattern = [[CHHapticPattern alloc] initWithEvents:@[ ev ] parameters:@[] error:nil];
+    id<CHHapticPatternPlayer> player = [engine createPlayerWithPattern:pattern error:nil];
+    [player startAtTime:CHHapticTimeImmediate error:nil];
+  }
+}
+
+// ------------------------------------------------------------------ network
+
+- (NSDictionary *)networkInfo {
+  struct sockaddr_in zero;
+  memset(&zero, 0, sizeof(zero));
+  zero.sin_len = sizeof(zero);
+  zero.sin_family = AF_INET;
+  SCNetworkReachabilityRef r = SCNetworkReachabilityCreateWithAddress(NULL, (const struct sockaddr *)&zero);
+  SCNetworkReachabilityFlags flags = 0;
+  BOOL ok = r && SCNetworkReachabilityGetFlags(r, &flags);
+  if (r) CFRelease(r);
+  BOOL cellular = ok && (flags & kSCNetworkReachabilityFlagsIsWWAN);
+  return @{@"metered" : @(cellular), @"cellular" : @(cellular), @"wifi" : @(ok && !cellular)};
+}
+
+@end

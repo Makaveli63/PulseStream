@@ -21,6 +21,8 @@ flutter:
       android:
         package: com.playbridge.playbridge_core
         pluginClass: PlaybridgeCorePlugin
+      ios:
+        pluginClass: PlaybridgeCorePlugin
       linux:
         pluginClass: PlaybridgeCorePlugin
       windows:

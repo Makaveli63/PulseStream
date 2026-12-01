@@ -9,6 +9,8 @@ import 'package:ffi/ffi.dart';
 
 DynamicLibrary _open() {
   if (Platform.isWindows) return DynamicLibrary.open('playbridge_core.dll');
+  // iOS: the core is linked statically into the app (force-loaded).
+  if (Platform.isIOS) return DynamicLibrary.process();
   if (Platform.isMacOS) return DynamicLibrary.open('libplaybridge_core.dylib');
   return DynamicLibrary.open('libplaybridge_core.so');
 }
