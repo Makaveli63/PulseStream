@@ -7,6 +7,7 @@
 
 #import "PlaybridgeCorePlugin.h"
 
+#import <AVFoundation/AVFoundation.h>
 #import <CoreHaptics/CoreHaptics.h>
 #import <CoreVideo/CoreVideo.h>
 #import <GameController/GameController.h>
@@ -106,6 +107,10 @@ static void PBOnFrame(void *user) {
     result(nil);
   } else if ([m isEqualToString:@"networkInfo"]) {
     result([self networkInfo]);
+  } else if ([m isEqualToString:@"requestMicrophone"]) {
+    [[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL granted) {
+      dispatch_async(dispatch_get_main_queue(), ^{ result(@(granted)); });
+    }];
   } else if ([m isEqualToString:@"setFullscreen"]) {
     result(nil);
   } else {

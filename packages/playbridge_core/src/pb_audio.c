@@ -5,6 +5,7 @@
 
 #include "pb_internal.h"
 
+#include <chiaki/config.h>
 #include <chiaki/thread.h>
 
 #include <opus.h>
@@ -26,6 +27,29 @@
 #include "third_party/miniaudio.h"
 
 #define RING_SECONDS 1
+
+/* Shared miniaudio context. iOS: play-and-record (needed for the microphone),
+ * still audible with the silent switch on, routed to the loud speaker and
+ * Bluetooth headphones. Elsewhere the default context is fine (NULL). */
+static ma_context *audio_context(void)
+{
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+	static ma_context ctx;
+	static int state = 0; // 0 = not tried, 1 = ok, -1 = failed
+	if(state == 0)
+	{
+		ma_context_config cc = ma_context_config_init();
+		cc.coreaudio.sessionCategory = ma_ios_session_category_play_and_record;
+		cc.coreaudio.sessionCategoryOptions = ma_ios_session_category_option_default_to_speaker
+			| ma_ios_session_category_option_allow_bluetooth
+			| ma_ios_session_category_option_allow_bluetooth_a2dp;
+		state = ma_context_init(NULL, 0, &cc, &ctx) == MA_SUCCESS ? 1 : -1;
+	}
+	return state == 1 ? &ctx : NULL;
+#else
+	return NULL;
+#endif
+}
 
 typedef struct {
 	bool started;
@@ -165,21 +189,7 @@ static void audio_header_cb(ChiakiAudioHeader *header, void *user)
 	cfg.dataCallback = data_callback;
 	cfg.performanceProfile = ma_performance_profile_low_latency;
 	cfg.periodSizeInMilliseconds = 10;
-#if defined(__APPLE__) && TARGET_OS_IPHONE
-	// iOS: play even with the silent switch on, mixed with nothing else.
-	static ma_context ctx;
-	static bool ctx_ready = false;
-	if(!ctx_ready)
-	{
-		ma_context_config cc = ma_context_config_init();
-		cc.coreaudio.sessionCategory = ma_ios_session_category_playback;
-		cc.coreaudio.sessionCategoryOptions = 0;
-		ctx_ready = ma_context_init(NULL, 0, &cc, &ctx) == MA_SUCCESS;
-	}
-	if(ma_device_init(ctx_ready ? &ctx : NULL, &cfg, &g_audio.device) != MA_SUCCESS)
-#else
-	if(ma_device_init(NULL, &cfg, &g_audio.device) != MA_SUCCESS)
-#endif
+	if(ma_device_init(audio_context(), &cfg, &g_audio.device) != MA_SUCCESS)
 	{
 		CHIAKI_LOGE(&pb_log, "Failed to open audio output device");
 		return;
@@ -272,3 +282,124 @@ double pb_audio_latency_ms(void)
 	chiaki_mutex_unlock(&g_audio.mutex);
 	return ms;
 }
+
+/* ---------------------------------------------------------------------- */
+/* Microphone (voice chat): miniaudio capture -> Opus -> console           */
+/* ---------------------------------------------------------------------- */
+
+#if CHIAKI_LIB_ENABLE_OPUS
+#include <chiaki/opusencoder.h>
+
+#define MIC_RATE 48000
+#define MIC_CHANNELS 2
+#define MIC_FRAME 480 // 10 ms, what the console expects
+
+static struct {
+	ChiakiOpusEncoder enc;
+	bool enc_ready;
+	ChiakiSession *session;
+	ma_device device;
+	bool device_ready;
+	bool connected; // chiaki_session_connect_microphone done
+	volatile bool enabled;
+	int16_t buf[MIC_FRAME * MIC_CHANNELS];
+	size_t fill; // frames
+} g_mic;
+
+static void mic_callback(ma_device *device, void *output, const void *input, ma_uint32 frame_count)
+{
+	(void)device; (void)output;
+	if(!g_mic.enabled || !input)
+		return;
+	const int16_t *in = input;
+	while(frame_count)
+	{
+		size_t n = MIC_FRAME - g_mic.fill;
+		if(n > frame_count)
+			n = frame_count;
+		memcpy(g_mic.buf + g_mic.fill * MIC_CHANNELS, in, n * MIC_CHANNELS * sizeof(int16_t));
+		g_mic.fill += n;
+		in += n * MIC_CHANNELS;
+		frame_count -= (ma_uint32)n;
+		if(g_mic.fill == MIC_FRAME)
+		{
+			chiaki_opus_encoder_frame(g_mic.buf, &g_mic.enc);
+			g_mic.fill = 0;
+		}
+	}
+}
+
+void pb_mic_attach(ChiakiSession *session)
+{
+	memset(&g_mic, 0, sizeof(g_mic));
+	g_mic.session = session;
+	chiaki_opus_encoder_init(&g_mic.enc, &pb_log);
+	g_mic.enc_ready = true;
+	ChiakiAudioHeader h;
+	chiaki_audio_header_set(&h, MIC_CHANNELS, 16, MIC_RATE, MIC_FRAME);
+	chiaki_opus_encoder_header(&h, &g_mic.enc, session);
+}
+
+void pb_mic_detach(void)
+{
+	g_mic.enabled = false;
+	if(g_mic.device_ready)
+		ma_device_uninit(&g_mic.device);
+	if(g_mic.enc_ready)
+		chiaki_opus_encoder_fini(&g_mic.enc);
+	memset(&g_mic, 0, sizeof(g_mic));
+}
+
+int32_t pb_mic_enable(bool on)
+{
+	if(!g_mic.session)
+		return CHIAKI_ERR_UNINITIALIZED;
+	if(on && !g_mic.device_ready)
+	{
+		ma_device_config cfg = ma_device_config_init(ma_device_type_capture);
+		cfg.capture.format = ma_format_s16;
+		cfg.capture.channels = MIC_CHANNELS;
+		cfg.sampleRate = MIC_RATE;
+		cfg.dataCallback = mic_callback;
+		cfg.performanceProfile = ma_performance_profile_low_latency;
+		cfg.periodSizeInMilliseconds = 10;
+#ifdef __ANDROID__
+		cfg.aaudio.inputPreset = ma_aaudio_input_preset_voice_communication;
+#endif
+		if(ma_device_init(audio_context(), &cfg, &g_mic.device) != MA_SUCCESS)
+		{
+			CHIAKI_LOGE(&pb_log, "Failed to open the microphone");
+			return CHIAKI_ERR_UNKNOWN;
+		}
+		g_mic.device_ready = true;
+		if(ma_device_start(&g_mic.device) != MA_SUCCESS)
+		{
+			CHIAKI_LOGE(&pb_log, "Failed to start the microphone");
+			ma_device_uninit(&g_mic.device);
+			g_mic.device_ready = false;
+			return CHIAKI_ERR_UNKNOWN;
+		}
+	}
+	if(on && !g_mic.connected)
+	{
+		ChiakiErrorCode err = chiaki_session_connect_microphone(g_mic.session);
+		if(err != CHIAKI_ERR_SUCCESS)
+			return err;
+		g_mic.connected = true;
+	}
+	g_mic.fill = 0;
+	g_mic.enabled = on;
+	if(g_mic.connected)
+		chiaki_session_toggle_microphone(g_mic.session, !on);
+	if(!on && g_mic.device_ready)
+		ma_device_stop(&g_mic.device);
+	else if(on && g_mic.device_ready)
+		ma_device_start(&g_mic.device);
+	CHIAKI_LOGI(&pb_log, "Microphone %s", on ? "on" : "off");
+	return CHIAKI_ERR_SUCCESS;
+}
+#else
+void pb_mic_attach(ChiakiSession *session) { (void)session; }
+void pb_mic_detach(void) {}
+int32_t pb_mic_enable(bool on) { (void)on; return CHIAKI_ERR_UNKNOWN; }
+#endif

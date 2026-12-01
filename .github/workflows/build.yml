@@ -141,7 +141,16 @@ jobs:
         shell: pwsh
         run: |
           $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
-          ./scripts/build_core_windows.ps1
+          # vcpkg downloads sometimes fail on the runners (SSL errors): retry
+          for ($i = 1; $i -le 3; $i++) {
+            try { ./scripts/build_core_windows.ps1; break }
+            catch {
+              if ($i -eq 3) { throw }
+              Write-Host "Nouvel essai ($i) : $_"
+              Get-ChildItem -Recurse -Filter CMakeCache.txt -Path build -ErrorAction SilentlyContinue | Remove-Item -Force
+              Start-Sleep -Seconds 30
+            }
+          }
 
       - uses: subosito/flutter-action@v2
         with:

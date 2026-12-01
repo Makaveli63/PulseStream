@@ -175,6 +175,9 @@ PB_API void pb_input_set_rumble_enabled(int32_t enabled);
 
 PB_API void pb_audio_set_volume(float volume); // 0..1
 PB_API void pb_audio_set_muted(int32_t muted);
+/** Voice chat: sends the device microphone to the console (needs the
+ *  record-audio permission on Android / iOS). Returns 0 on success. */
+PB_API int32_t pb_mic_set_enabled(int32_t enabled);
 
 /* ---------------------------------------------------------------------- */
 /* Video (desktop – consumed by the Flutter texture plugin)                */

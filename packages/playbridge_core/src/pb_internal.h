@@ -63,6 +63,9 @@ ChiakiErrorCode pb_audio_start(int32_t buffer_ms);
 void pb_audio_stop(void);
 void pb_audio_get_sink(ChiakiAudioSink *sink);
 double pb_audio_latency_ms(void);
+void pb_mic_attach(ChiakiSession *session);
+void pb_mic_detach(void);
+int32_t pb_mic_enable(bool on);
 
 /* ---- gamepads (pb_gamepad_sdl.c on desktop, no-op elsewhere) ---- */
 void pb_gamepad_init(void);

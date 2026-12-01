@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
@@ -443,6 +444,17 @@ class PulseStreamCore {
 
   void setVolume(double v) => _b.audioSetVolume(v);
   void setMuted(bool muted) => _b.audioSetMuted(muted ? 1 : 0);
+
+  /// Voice chat: sends the microphone to the console. Asks for the
+  /// permission first on mobile. Returns false if refused or unavailable.
+  Future<bool> setMicrophone(bool on) async {
+    if (!_ready) return false;
+    if (on && (Platform.isAndroid || Platform.isIOS)) {
+      final granted = await _channel.invokeMethod<bool>('requestMicrophone') ?? false;
+      if (!granted) return false;
+    }
+    return _b.micSetEnabled(on ? 1 : 0) == 0;
+  }
 
   // --------------------------------------------------------- platform helpers
 

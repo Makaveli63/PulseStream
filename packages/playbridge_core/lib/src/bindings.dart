@@ -152,6 +152,7 @@ class PBBindings {
 
     audioSetVolume = _lib.lookupFunction<Void Function(Float), void Function(double)>('pb_audio_set_volume');
     audioSetMuted = _lib.lookupFunction<Void Function(Int32), void Function(int)>('pb_audio_set_muted');
+    micSetEnabled = _lib.lookupFunction<Int32 Function(Int32), int Function(int)>('pb_mic_set_enabled');
   }
 
   final DynamicLibrary _lib;
@@ -190,4 +191,5 @@ class PBBindings {
 
   late final void Function(double) audioSetVolume;
   late final void Function(int) audioSetMuted;
+  late final int Function(int) micSetEnabled;
 }

@@ -810,6 +810,8 @@ static void session_teardown_locked(void)
 		chiaki_session_stop(&g_session);
 		chiaki_session_join(&g_session);
 	}
+	pb_mic_detach();
+	pb_mic_detach();
 	chiaki_session_fini(&g_session); // also releases the holepunch session
 	g_psn_hp = NULL;
 	g_session_active = false;
@@ -1062,6 +1064,7 @@ PB_API int32_t pb_session_start(const PBSessionConfig *config)
 	ChiakiAudioSink sink;
 	pb_audio_get_sink(&sink);
 	chiaki_session_set_audio_sink(&g_session, &sink);
+	pb_mic_attach(&g_session);
 
 	g_session_connected = false;
 	if(config->use_psn)
@@ -1074,6 +1077,7 @@ PB_API int32_t pb_session_start(const PBSessionConfig *config)
 		err = chiaki_thread_create(&g_psn_thread, psn_connect_thread, NULL);
 		if(err != CHIAKI_ERR_SUCCESS)
 		{
+			pb_mic_detach();
 			chiaki_session_fini(&g_session);
 			g_session_active = false;
 			g_psn_hp = NULL;
@@ -1090,6 +1094,7 @@ PB_API int32_t pb_session_start(const PBSessionConfig *config)
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		CHIAKI_LOGE(&pb_log, "Session start failed: %s", chiaki_error_string(err));
+		pb_mic_detach();
 		chiaki_session_fini(&g_session);
 		goto error_av;
 	}
@@ -1172,4 +1177,12 @@ PB_API void pb_session_get_stats(PBStats *out)
 
 	out->rtt_ms = (double)g_session.rtt_us / 1000.0;
 	out->audio_latency_ms = pb_audio_latency_ms();
+}
+
+PB_API int32_t pb_mic_set_enabled(int32_t enabled)
+{
+	chiaki_mutex_lock(&g_api_mutex);
+	int32_t r = g_session_active ? pb_mic_enable(enabled != 0) : CHIAKI_ERR_UNINITIALIZED;
+	chiaki_mutex_unlock(&g_api_mutex);
+	return r;
 }

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.playbridge.playbridge_core
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -18,12 +20,15 @@ import io.flutter.view.TextureRegistry
  * MediaCodec in native code), screen wake lock, controller rumble.
  * Protocol / session control goes through dart:ffi.
  */
-class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware {
+class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware,
+    io.flutter.plugin.common.PluginRegistry.RequestPermissionsResultListener {
     private lateinit var channel: MethodChannel
     private lateinit var textures: TextureRegistry
     private lateinit var context: Context
     private var activity: Activity? = null
     private var producer: TextureRegistry.SurfaceProducer? = null
+    private var activityBinding: ActivityPluginBinding? = null
+    private var micResult: MethodChannel.Result? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
@@ -87,6 +92,18 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 PlaybridgeGamepad.swapConfirm = call.arguments as? Boolean ?: false
                 result.success(null)
             }
+            "requestMicrophone" -> {
+                val act = activity
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    result.success(true)
+                } else if (act == null) {
+                    result.success(false)
+                } else {
+                    micResult?.success(false)
+                    micResult = result
+                    act.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_REQUEST)
+                }
+            }
             "connectedGamepads" -> result.success(PlaybridgeGamepad.connectedGamepads())
             "networkInfo" -> {
                 val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -113,17 +130,36 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activity = binding.activity
+        activityBinding = binding
+        binding.addRequestPermissionsResultListener(this)
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
         activity = null
+        activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding = null
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
         activity = binding.activity
+        activityBinding = binding
+        binding.addRequestPermissionsResultListener(this)
     }
 
     override fun onDetachedFromActivity() {
         activity = null
+        activityBinding?.removeRequestPermissionsResultListener(this)
+        activityBinding = null
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray): Boolean {
+        if (requestCode != MIC_REQUEST) return false
+        micResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+        micResult = null
+        return true
+    }
+
+    private companion object {
+        const val MIC_REQUEST = 0x5053
     }
 }

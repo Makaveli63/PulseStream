@@ -465,6 +465,8 @@ class _StreamScreenState extends State<StreamScreen> {
     setState(() {});
   }
 
+  bool _micOn = false;
+
   Future<void> _openMenu() async {
     _keyboard.reset();
     await showGlassSheet<void>(
@@ -537,6 +539,21 @@ class _StreamScreenState extends State<StreamScreen> {
                     onChanged: (v) {
                       setState(() => _showTouch = v);
                       setSheet(() {});
+                    },
+                  ),
+                ),
+                GlassRow(
+                  icon: _micOn ? Icons.mic_rounded : Icons.mic_off_rounded,
+                  iconColor: const Color(0xFF30D158),
+                  title: 'Micro (chat vocal)',
+                  trailing: GlassSwitch(
+                    value: _micOn,
+                    onChanged: (v) async {
+                      final ok = await core.setMicrophone(v);
+                      if (!mounted) return;
+                      setState(() => _micOn = v && ok);
+                      setSheet(() {});
+                      if (v && !ok) showGlassToast(context, 'Micro indisponible ou refusé', icon: Icons.mic_off_rounded);
                     },
                   ),
                 ),

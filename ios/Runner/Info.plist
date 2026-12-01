@@ -66,6 +66,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Le micro sert au chat vocal avec vos amis sur la PlayStation.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>PulseStream se connecte à votre PS5 ou PS4 sur le réseau local pour le Remote Play.</string>
 	<key>NSBonjourServices</key>
