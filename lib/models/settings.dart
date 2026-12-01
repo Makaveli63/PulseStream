@@ -46,6 +46,9 @@ class AppSettings {
     s.autoWake = j['auto_wake'] as bool? ?? true;
     s.stretch = j['stretch'] as bool? ?? false;
     s.superRes = j['super_res'] as int? ?? 0;
+    s.hdr = j['hdr'] as bool? ?? false;
+    s.mobileProfile = j['mobile_profile'] as bool? ?? true;
+    s.mobileBitrateKbps = j['mobile_bitrate'] as int? ?? 8000;
     s.fullEffects = j['full_effects'] as bool? ?? false;
     return s;
   }
@@ -84,7 +87,16 @@ class AppSettings {
   /// Live blur + animated background on phones/tablets (heavy on the GPU).
   bool fullEffects = false;
 
-  static const superResLabels = ['Désactivée', 'Légère', 'Équilibrée', 'Maximale'];
+  /// Labels of the sharpness levels used with "Super résolution 2x".
+  static const superResLabels = ['Désactivée', 'Faible', 'Moyenne', 'Forte'];
+
+  /// HDR (PS5, H.265 10 bits). Experimental: depends on the screen and decoder.
+  bool hdr = false;
+
+  /// On mobile data (4G/5G, metered network): cap the stream to save data and
+  /// keep it smooth, like Asobi away from home.
+  bool mobileProfile = true;
+  int mobileBitrateKbps = 8000;
   static const superResStrength = [0.0, 0.35, 0.65, 1.0];
 
   int get effectiveBitrate => bitrateKbps > 0 ? bitrateKbps : resolution.defaultBitrate;
@@ -110,6 +122,9 @@ class AppSettings {
     'auto_wake': autoWake,
     'stretch': stretch,
     'super_res': superRes,
+    'hdr': hdr,
+    'mobile_profile': mobileProfile,
+    'mobile_bitrate': mobileBitrateKbps,
     'full_effects': fullEffects,
   };
 }

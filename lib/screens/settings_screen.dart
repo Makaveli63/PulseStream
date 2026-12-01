@@ -123,16 +123,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
               (c) => c == VideoCodec.h264 ? 'H.264' : 'H.265 (HEVC)',
               (c) => _update(() => s.codec = c),
             ),
-            _segmentRow<int>(
-              'Super résolution',
-              s.superRes,
-              const [0, 1, 2, 3],
-              (v) => AppSettings.superResLabels[v],
-              (v) => _update(() => s.superRes = v),
-              subtitle:
-                  'Affine l\'image en temps réel à la résolution de votre écran (1440p, 4K). '
-                  'Sans latence ajoutée.',
+            _segmentRow<bool>(
+              'Mise à l\'échelle',
+              s.superRes > 0,
+              const [false, true],
+              (v) => v ? 'Super résolution 2x' : 'Désactivée',
+              (v) => _update(() => s.superRes = v ? 2 : 0),
+              subtitle: 'Agrandit et affine l\'image en temps réel à la résolution de votre écran (1440p, 4K).',
             ),
+            if (s.superRes > 0)
+              _segmentRow<int>(
+                'Netteté',
+                s.superRes,
+                const [1, 2, 3],
+                (v) => AppSettings.superResLabels[v],
+                (v) => _update(() => s.superRes = v),
+              ),
+            GlassRow(
+              icon: Icons.hdr_on_rounded,
+              iconColor: const Color(0xFFFF9F0A),
+              title: 'HDR',
+              subtitle: 'PS5 · H.265 10 bits · expérimental',
+              trailing: GlassSwitch(value: s.hdr, onChanged: (v) => _update(() => s.hdr = v)),
+            ),
+            GlassRow(
+              icon: Icons.signal_cellular_alt_rounded,
+              iconColor: G.green,
+              title: 'Profil données mobiles',
+              subtitle: 'En 4G/5G : 720p max et ${(s.mobileBitrateKbps / 1000).toStringAsFixed(0)} Mbps',
+              trailing: GlassSwitch(value: s.mobileProfile, onChanged: (v) => _update(() => s.mobileProfile = v)),
+            ),
+            if (s.mobileProfile)
+              GlassSlider(
+                min: 2000,
+                max: 20000,
+                divisions: 18,
+                value: s.mobileBitrateKbps.toDouble(),
+                onChanged: (v) => _update(() => s.mobileBitrateKbps = v.round()),
+              ),
             GlassRow(
               icon: Icons.memory_rounded,
               iconColor: G.green,

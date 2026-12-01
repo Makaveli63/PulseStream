@@ -568,6 +568,18 @@ static void input_push_locked(void)
 	merged.orient_y = g_touch_motion.orient_y;
 	merged.orient_z = g_touch_motion.orient_z;
 	merged.orient_w = g_touch_motion.orient_w;
+
+	// L3 + OPTIONS on a physical controller opens PulseStream's menu (like
+	// Asobi); the combo is not forwarded to the console.
+	static bool combo_down = false;
+	const uint32_t combo = CHIAKI_CONTROLLER_BUTTON_L3 | CHIAKI_CONTROLLER_BUTTON_OPTIONS;
+	bool combo_now = (merged.buttons & combo) == combo;
+	if(combo_now && !combo_down)
+		pb_emit_session("{\"type\":\"menu_combo\"}");
+	combo_down = combo_now;
+	if(combo_now)
+		merged.buttons &= ~combo;
+
 	if(g_session_active && g_session_connected)
 		chiaki_session_set_controller_state(&g_session, &merged);
 }

@@ -3,6 +3,8 @@ package com.playbridge.playbridge_core
 
 import android.app.Activity
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.view.WindowManager
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -86,6 +88,18 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 result.success(null)
             }
             "connectedGamepads" -> result.success(PlaybridgeGamepad.connectedGamepads())
+            "networkInfo" -> {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+                result.success(
+                    mapOf(
+                        "metered" to cm.isActiveNetworkMetered,
+                        "cellular" to (caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true),
+                        "wifi" to (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ||
+                            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true),
+                    ),
+                )
+            }
             "rumble" -> {
                 val left = call.argument<Int>("left") ?: 0
                 val right = call.argument<Int>("right") ?: 0

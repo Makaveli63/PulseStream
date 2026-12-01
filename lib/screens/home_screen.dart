@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/console.dart';
@@ -174,6 +176,8 @@ class _HomeScreenState extends State<HomeScreen> {
             onTap: () => _push(const RegisterScreen()),
           ),
           children: [
+            const _TipsBanner(),
+            const SizedBox(height: 18),
             if (n == 0)
               const _EmptyState()
             else
@@ -303,6 +307,63 @@ class _EmptyState extends StatelessWidget {
           'puis touchez « Ajouter une console ».',
           style: G.callout,
           textAlign: TextAlign.center,
+        ),
+      ],
+    ),
+  );
+}
+
+/// Rotating tips, like Asobi's banner.
+class _TipsBanner extends StatefulWidget {
+  const _TipsBanner();
+
+  @override
+  State<_TipsBanner> createState() => _TipsBannerState();
+}
+
+class _TipsBannerState extends State<_TipsBanner> {
+  static const _tips = [
+    'Pour ouvrir le menu pendant le jeu, appuyez simultanément sur L3 + OPTIONS de votre manette.',
+    'Hors de chez vous, connectez-vous à PlayStation Network : la connexion passe automatiquement par Internet.',
+    'Touchez l\'icône de réglages d\'une console pour changer la résolution, le débit ou la super résolution.',
+    'Une manette Bluetooth masque automatiquement la manette tactile.',
+    'Sur PC, Échap ouvre le menu et F11 passe en plein écran.',
+  ];
+  int _i = 0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 9), (_) => setState(() => _i = (_i + 1) % _tips.length));
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => GlassPanel(
+    radius: 22,
+    shadow: false,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+    child: Row(
+      children: [
+        const Icon(Icons.lightbulb_rounded, color: Color(0xFFFFD60A), size: 22),
+        const SizedBox(width: 12),
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 450),
+            child: Text(
+              _tips[_i],
+              key: ValueKey(_i),
+              style: G.callout.copyWith(color: G.label),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ),
       ],
     ),

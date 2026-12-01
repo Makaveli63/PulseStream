@@ -461,6 +461,18 @@ class PulseStreamCore {
     }
   }
 
+  /// True on mobile data (metered / cellular network). Always false on desktop.
+  Future<bool> isMobileData() async {
+    try {
+      final info = await _channel.invokeMapMethod<String, dynamic>('networkInfo');
+      return info != null && (info['cellular'] == true || (info['metered'] == true && info['wifi'] != true));
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   Future<List<String>> connectedGamepads() async {
     try {
       return (await _channel.invokeListMethod<String>('connectedGamepads')) ?? const [];

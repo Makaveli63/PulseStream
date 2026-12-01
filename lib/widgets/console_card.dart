@@ -6,6 +6,7 @@ import '../models/console.dart';
 import '../services/app_state.dart';
 import '../ui/glass.dart';
 import 'game_backdrop.dart';
+import 'stream_settings_sheet.dart';
 
 class ConsoleCard extends StatelessWidget {
   const ConsoleCard({
@@ -88,6 +89,13 @@ class ConsoleCard extends StatelessWidget {
                       children: [
                         StatusPill(label: label, color: color),
                         const Spacer(),
+                        GlassIconButton(
+                          icon: Icons.tune_rounded,
+                          size: 36,
+                          tooltip: 'Réglages du flux',
+                          onTap: () => showStreamSettingsSheet(context, consoleName: console.nickname),
+                        ),
+                        const SizedBox(width: 8),
                         GlassIconButton(icon: Icons.more_horiz_rounded, size: 36, tooltip: 'Modifier', onTap: onEdit),
                       ],
                     ),

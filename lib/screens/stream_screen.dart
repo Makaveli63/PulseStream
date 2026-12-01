@@ -141,6 +141,7 @@ class _StreamScreenState extends State<StreamScreen> {
 
   String? _duidHex;
   bool _viaPsn = false;
+  bool _onMobileData = false;
 
   Future<void> _start() async {
     setState(() {
@@ -189,12 +190,18 @@ class _StreamScreenState extends State<StreamScreen> {
         token = await state.psnAccessToken();
         if (!mounted) return;
       }
-      _textureId = await core.createVideoTexture(s.resolution.width, s.resolution.height);
+      // Mobile data (4G/5G): cap resolution/bitrate like Asobi away from home.
+      final onMobile = s.mobileProfile && await core.isMobileData();
+      final res = onMobile && s.resolution.height > 720 ? Resolution.p720 : s.resolution;
+      final bitrate = onMobile ? s.mobileBitrateKbps : s.bitrateKbps;
+      _onMobileData = onMobile;
+      if (!mounted) return;
+      _textureId = await core.createVideoTexture(res.width, res.height);
       if (!mounted) return;
       _sub?.cancel();
       _sub = core.sessionEvents.listen(_onEvent);
       final account = parsePsnAccountId(s.psnAccountId);
-      final codec = widget.ps5 ? s.codec : VideoCodec.h264;
+      final codec = !widget.ps5 ? VideoCodec.h264 : (s.hdr ? VideoCodec.h265Hdr : s.codec);
       core.startSession(
         _viaPsn
             ? SessionConfig.psn(
@@ -202,10 +209,10 @@ class _StreamScreenState extends State<StreamScreen> {
                 duid: hexToBytes(_duidHex!),
                 ps5: widget.ps5,
                 psnAccountId: account,
-                width: s.resolution.width,
-                height: s.resolution.height,
+                width: res.width,
+                height: res.height,
                 fps: s.fps,
-                bitrateKbps: s.bitrateKbps,
+                bitrateKbps: bitrate,
                 codec: codec,
                 dualSense: s.dualSense,
                 hardwareDecode: s.hardwareDecode,
@@ -218,10 +225,10 @@ class _StreamScreenState extends State<StreamScreen> {
                 registKey: c.registKey,
                 morning: c.morning,
                 psnAccountId: account,
-                width: s.resolution.width,
-                height: s.resolution.height,
+                width: res.width,
+                height: res.height,
                 fps: s.fps,
-                bitrateKbps: s.bitrateKbps,
+                bitrateKbps: bitrate,
                 codec: codec,
                 dualSense: s.dualSense,
                 hardwareDecode: s.hardwareDecode,
@@ -230,7 +237,11 @@ class _StreamScreenState extends State<StreamScreen> {
               ),
       );
       _sessionRunning = true;
-      setState(() => _status = _viaPsn ? 'Connexion via Internet…' : 'Ouverture de la session sur ${widget.name}…');
+      setState(
+        () => _status = _viaPsn
+            ? (_onMobileData ? 'Connexion via Internet (profil données mobiles)…' : 'Connexion via Internet…')
+            : 'Ouverture de la session sur ${widget.name}…',
+      );
     } catch (e) {
       _fail('Impossible de démarrer le stream : $e');
     }
@@ -315,6 +326,8 @@ class _StreamScreenState extends State<StreamScreen> {
         } else if (mounted) {
           Navigator.of(context).pop();
         }
+      case 'menu_combo':
+        if (_phase == _Phase.streaming) _openMenu();
       case 'keyboard_open':
         _openKeyboard();
       case 'nickname':
