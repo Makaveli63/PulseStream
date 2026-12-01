@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Desktop video path: H.264/H.265 -> FFmpeg (optionally D3D11VA / VAAPI)
+// -> RGBA (swscale) -> double buffer -> Flutter pixel-buffer texture.
+
+#include "pb_internal.h"
+
+#include <chiaki/thread.h>
+
+#include <libavcodec/avcodec.h>
+#include <libavutil/hwcontext.h>
+#include <libavutil/imgutils.h>
+#include <libswscale/swscale.h>
+
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+	bool active;
+	AVCodecContext *ctx;
+	AVBufferRef *hw_device;
+	enum AVPixelFormat hw_fmt;
+	AVFrame *frame;
+	AVFrame *sw_frame;
+	AVPacket *pkt;
+	struct SwsContext *sws;
+
+	uint8_t *back;
+	size_t back_cap;
+
+	ChiakiMutex frame_mutex; // protects front/front_w/front_h
+	uint8_t *front;
+	size_t front_cap;
+	int32_t front_w;
+	int32_t front_h;
+
+	volatile uint64_t presented;
+} PBVideo;
+
+static PBVideo g_video;
+static bool g_video_mutex_init = false;
+static PBFrameListener g_listener = NULL;
+static void *g_listener_user = NULL;
+
+PB_API void pb_video_set_frame_listener(PBFrameListener listener, void *user)
+{
+	g_listener_user = user;
+	g_listener = listener;
+}
+
+static void ensure_mutex(void)
+{
+	if(!g_video_mutex_init)
+	{
+		chiaki_mutex_init(&g_video.frame_mutex, false);
+		g_video_mutex_init = true;
+	}
+}
+
+PB_API int32_t pb_video_acquire_frame(const uint8_t **rgba, int32_t *width, int32_t *height)
+{
+	ensure_mutex();
+	chiaki_mutex_lock(&g_video.frame_mutex);
+	if(!g_video.front || g_video.front_w <= 0)
+	{
+		*rgba = NULL;
+		*width = *height = 0;
+		return 0;
+	}
+	*rgba = g_video.front;
+	*width = g_video.front_w;
+	*height = g_video.front_h;
+	return 1;
+}
+
+PB_API void pb_video_release_frame(void)
+{
+	chiaki_mutex_unlock(&g_video.frame_mutex);
+}
+
+static enum AVPixelFormat get_format(AVCodecContext *ctx, const enum AVPixelFormat *fmts)
+{
+	PBVideo *v = ctx->opaque;
+	for(const enum AVPixelFormat *p = fmts; *p != AV_PIX_FMT_NONE; p++)
+	{
+		if(v->hw_device && *p == v->hw_fmt)
+			return *p;
+	}
+	// software fallback: first non hw-accel format
+	for(const enum AVPixelFormat *p = fmts; *p != AV_PIX_FMT_NONE; p++)
+	{
+		const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(*p);
+		if(desc && !(desc->flags & AV_PIX_FMT_FLAG_HWACCEL))
+			return *p;
+	}
+	return fmts[0];
+}
+
+static void try_init_hw(PBVideo *v, const AVCodec *codec)
+{
+#if defined(_WIN32)
+	enum AVHWDeviceType types[] = { AV_HWDEVICE_TYPE_D3D11VA, AV_HWDEVICE_TYPE_DXVA2, AV_HWDEVICE_TYPE_CUDA };
+#elif defined(__APPLE__)
+	enum AVHWDeviceType types[] = { AV_HWDEVICE_TYPE_VIDEOTOOLBOX };
+#else
+	enum AVHWDeviceType types[] = { AV_HWDEVICE_TYPE_VAAPI, AV_HWDEVICE_TYPE_CUDA, AV_HWDEVICE_TYPE_VDPAU };
+#endif
+	for(size_t t = 0; t < sizeof(types) / sizeof(types[0]); t++)
+	{
+		enum AVPixelFormat fmt = AV_PIX_FMT_NONE;
+		for(int i = 0;; i++)
+		{
+			const AVCodecHWConfig *config = avcodec_get_hw_config(codec, i);
+			if(!config)
+				break;
+			if((config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) && config->device_type == types[t])
+			{
+				fmt = config->pix_fmt;
+				break;
+			}
+		}
+		if(fmt == AV_PIX_FMT_NONE)
+			continue;
+		if(av_hwdevice_ctx_create(&v->hw_device, types[t], NULL, NULL, 0) < 0)
+		{
+			v->hw_device = NULL;
+			continue;
+		}
+		v->hw_fmt = fmt;
+		CHIAKI_LOGI(&pb_log, "Hardware decoding enabled (%s)", av_hwdevice_get_type_name(types[t]));
+		return;
+	}
+	CHIAKI_LOGW(&pb_log, "No hardware decoder available, using software decoding");
+}
+
+ChiakiErrorCode pb_video_start(const PBVideoParams *params)
+{
+	ensure_mutex();
+	pb_video_stop();
+	PBVideo *v = &g_video;
+
+	const AVCodec *codec = avcodec_find_decoder(chiaki_codec_is_h265(params->codec) ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264);
+	if(!codec)
+	{
+		CHIAKI_LOGE(&pb_log, "FFmpeg has no decoder for the requested codec");
+		return CHIAKI_ERR_UNKNOWN;
+	}
+	v->ctx = avcodec_alloc_context3(codec);
+	if(!v->ctx)
+		return CHIAKI_ERR_MEMORY;
+	v->ctx->opaque = v;
+	v->ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
+	v->ctx->flags2 |= AV_CODEC_FLAG2_FAST;
+	v->ctx->thread_type = FF_THREAD_SLICE; // frame threading adds latency
+	v->ctx->thread_count = 0;
+	v->ctx->get_format = get_format;
+
+	v->hw_device = NULL;
+	v->hw_fmt = AV_PIX_FMT_NONE;
+	if(params->hw_decode)
+	{
+		try_init_hw(v, codec);
+		if(v->hw_device)
+			v->ctx->hw_device_ctx = av_buffer_ref(v->hw_device);
+	}
+
+	if(avcodec_open2(v->ctx, codec, NULL) < 0)
+	{
+		CHIAKI_LOGE(&pb_log, "avcodec_open2 failed");
+		pb_video_stop();
+		return CHIAKI_ERR_UNKNOWN;
+	}
+	v->frame = av_frame_alloc();
+	v->sw_frame = av_frame_alloc();
+	v->pkt = av_packet_alloc();
+	if(!v->frame || !v->sw_frame || !v->pkt)
+	{
+		pb_video_stop();
+		return CHIAKI_ERR_MEMORY;
+	}
+	v->presented = 0;
+	v->active = true;
+	return CHIAKI_ERR_SUCCESS;
+}
+
+void pb_video_stop(void)
+{
+	ensure_mutex();
+	PBVideo *v = &g_video;
+	v->active = false;
+	if(v->ctx)
+		avcodec_free_context(&v->ctx);
+	if(v->hw_device)
+		av_buffer_unref(&v->hw_device);
+	if(v->frame)
+		av_frame_free(&v->frame);
+	if(v->sw_frame)
+		av_frame_free(&v->sw_frame);
+	if(v->pkt)
+		av_packet_free(&v->pkt);
+	if(v->sws)
+	{
+		sws_freeContext(v->sws);
+		v->sws = NULL;
+	}
+	free(v->back);
+	v->back = NULL;
+	v->back_cap = 0;
+	chiaki_mutex_lock(&v->frame_mutex);
+	v->front_w = v->front_h = 0; // keep the buffer, the texture may still read it
+	chiaki_mutex_unlock(&v->frame_mutex);
+}
+
+static void present_frame(PBVideo *v, AVFrame *src)
+{
+	int w = src->width, h = src->height;
+	size_t needed = (size_t)w * (size_t)h * 4;
+	if(v->back_cap < needed)
+	{
+		uint8_t *nb = realloc(v->back, needed);
+		if(!nb)
+			return;
+		v->back = nb;
+		v->back_cap = needed;
+	}
+	v->sws = sws_getCachedContext(v->sws, w, h, (enum AVPixelFormat)src->format,
+			w, h, AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL, NULL, NULL);
+	if(!v->sws)
+		return;
+	uint8_t *dst_data[4] = { v->back, NULL, NULL, NULL };
+	int dst_linesize[4] = { w * 4, 0, 0, 0 };
+	sws_scale(v->sws, (const uint8_t *const *)src->data, src->linesize, 0, h, dst_data, dst_linesize);
+
+	chiaki_mutex_lock(&v->frame_mutex);
+	uint8_t *tmp = v->front;
+	size_t tmp_cap = v->front_cap;
+	v->front = v->back;
+	v->front_cap = v->back_cap;
+	v->front_w = w;
+	v->front_h = h;
+	v->back = tmp;
+	v->back_cap = tmp_cap;
+	chiaki_mutex_unlock(&v->frame_mutex);
+
+	v->presented++;
+	PBFrameListener l = g_listener;
+	if(l)
+		l(g_listener_user);
+}
+
+bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
+{
+	(void)frames_lost;
+	(void)frame_recovered;
+	(void)user;
+	PBVideo *v = &g_video;
+	if(!v->active)
+		return false;
+
+	v->pkt->data = buf;
+	v->pkt->size = (int)buf_size;
+	int r = avcodec_send_packet(v->ctx, v->pkt);
+	if(r < 0 && r != AVERROR(EAGAIN))
+	{
+		char errbuf[128];
+		av_strerror(r, errbuf, sizeof(errbuf));
+		CHIAKI_LOGW(&pb_log, "avcodec_send_packet: %s", errbuf);
+		return false;
+	}
+
+	while((r = avcodec_receive_frame(v->ctx, v->frame)) == 0)
+	{
+		AVFrame *src = v->frame;
+		if(v->hw_device && v->frame->format == v->hw_fmt)
+		{
+			if(av_hwframe_transfer_data(v->sw_frame, v->frame, 0) < 0)
+			{
+				av_frame_unref(v->frame);
+				CHIAKI_LOGW(&pb_log, "Failed to download hardware frame");
+				return false;
+			}
+			src = v->sw_frame;
+		}
+		present_frame(v, src);
+		av_frame_unref(v->sw_frame);
+		av_frame_unref(v->frame);
+	}
+	return true;
+}
+
+uint64_t pb_video_frames_presented(void) { return g_video.presented; }
+
+void pb_video_get_size(int32_t *width, int32_t *height)
+{
+	ensure_mutex();
+	chiaki_mutex_lock(&g_video.frame_mutex);
+	*width = g_video.front_w;
+	*height = g_video.front_h;
+	chiaki_mutex_unlock(&g_video.frame_mutex);
+}

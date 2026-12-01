@@ -1,0 +1,399 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// High level Dart API over the native PlayBridge core.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
+
+import 'package:ffi/ffi.dart';
+import 'package:flutter/services.dart';
+
+import 'bindings.dart';
+
+/// Console found on the network by discovery.
+class DiscoveredHost {
+  DiscoveredHost({
+    required this.address,
+    required this.state,
+    required this.name,
+    required this.hostId,
+    required this.ps5,
+    required this.systemVersion,
+    this.runningAppName,
+    this.runningAppTitleId,
+  });
+
+  factory DiscoveredHost.fromJson(Map<String, dynamic> j) => DiscoveredHost(
+        address: j['addr'] as String? ?? '',
+        state: j['state'] as String? ?? 'unknown',
+        name: j['name'] as String? ?? 'PlayStation',
+        hostId: j['id'] as String? ?? '',
+        ps5: j['ps5'] as bool? ?? false,
+        systemVersion: j['system_version'] as String? ?? '',
+        runningAppName: j['app_name'] as String?,
+        runningAppTitleId: j['app_titleid'] as String?,
+      );
+
+  final String address;
+
+  /// "ready", "standby" or "unknown"
+  final String state;
+  final String name;
+
+  /// Hex MAC address of the console, used to match registered consoles.
+  final String hostId;
+  final bool ps5;
+  final String systemVersion;
+  final String? runningAppName;
+  final String? runningAppTitleId;
+
+  bool get isReady => state == 'ready';
+  bool get isStandby => state == 'standby';
+}
+
+/// Result of a registration (pairing) attempt.
+class RegistResult {
+  RegistResult(this.json);
+
+  final Map<String, dynamic> json;
+
+  bool get ok => json['ok'] as bool? ?? false;
+  bool get canceled => json['canceled'] as bool? ?? false;
+  bool get ps5 => json['ps5'] as bool? ?? false;
+  int get target => json['target'] as int? ?? 0;
+  String get nickname => json['nickname'] as String? ?? '';
+  String get mac => json['mac'] as String? ?? '';
+  String get registKeyHex => json['regist_key'] as String? ?? '';
+  String get morningHex => json['morning'] as String? ?? '';
+}
+
+/// Events coming from a running stream.
+class SessionEvent {
+  SessionEvent(this.json);
+
+  final Map<String, dynamic> json;
+
+  String get type => json['type'] as String? ?? '';
+  T? get<T>(String key) => json[key] as T?;
+}
+
+class StreamStats {
+  const StreamStats({
+    this.running = false,
+    this.width = 0,
+    this.height = 0,
+    this.fps = 0,
+    this.bitrateMbps = 0,
+    this.framesLost = 0,
+    this.rttMs = 0,
+    this.audioLatencyMs = 0,
+  });
+
+  final bool running;
+  final int width;
+  final int height;
+  final double fps;
+  final double bitrateMbps;
+  final int framesLost;
+  final double rttMs;
+  final double audioLatencyMs;
+}
+
+class LogLine {
+  LogLine(this.level, this.message) : time = DateTime.now();
+
+  final int level;
+  final String message;
+  final DateTime time;
+
+  bool get isError => level == 1;
+  bool get isWarning => level == 2;
+}
+
+enum VideoCodec { h264, h265, h265Hdr }
+
+class SessionConfig {
+  const SessionConfig({
+    required this.host,
+    required this.ps5,
+    required this.registKey,
+    required this.morning,
+    this.psnAccountId,
+    this.width = 1280,
+    this.height = 720,
+    this.fps = 60,
+    this.bitrateKbps = 0,
+    this.codec = VideoCodec.h264,
+    this.dualSense = true,
+    this.hardwareDecode = true,
+    this.audio = true,
+    this.audioBufferMs = 60,
+  });
+
+  final String host;
+  final bool ps5;
+  final Uint8List registKey; // 16 bytes
+  final Uint8List morning; // 16 bytes
+  final Uint8List? psnAccountId; // 8 bytes
+  final int width;
+  final int height;
+  final int fps;
+  final int bitrateKbps;
+  final VideoCodec codec;
+  final bool dualSense;
+  final bool hardwareDecode;
+  final bool audio;
+  final int audioBufferMs;
+}
+
+/// Error raised when a native call fails.
+class PlayBridgeException implements Exception {
+  PlayBridgeException(this.code, this.message);
+
+  final int code;
+  final String message;
+
+  @override
+  String toString() => 'PlayBridgeException($code): $message';
+}
+
+/// Singleton entry point.
+class PlayBridgeCore {
+  PlayBridgeCore._();
+
+  static final PlayBridgeCore instance = PlayBridgeCore._();
+
+  static const _channel = MethodChannel('playbridge_core');
+
+  late final PBBindings _b;
+  NativeCallable<PBEventCallbackNative>? _callable;
+  bool _ready = false;
+
+  final _logs = StreamController<LogLine>.broadcast();
+  final _discovery = StreamController<List<DiscoveredHost>>.broadcast();
+  final _regist = StreamController<RegistResult>.broadcast();
+  final _session = StreamController<SessionEvent>.broadcast();
+
+  Stream<LogLine> get logs => _logs.stream;
+
+  /// Each event carries the hosts seen by one probe (broadcast or unicast).
+  Stream<List<DiscoveredHost>> get discovery => _discovery.stream;
+  Stream<RegistResult> get registResults => _regist.stream;
+  Stream<SessionEvent> get sessionEvents => _session.stream;
+
+  bool get isReady => _ready;
+
+  String get version => _ready ? _b.version().toDartString() : '?';
+
+  /// Loads the native library and initialises libchiaki.
+  void init({bool verbose = false}) {
+    if (_ready) return;
+    _b = PBBindings();
+    _callable = NativeCallable<PBEventCallbackNative>.listener(_onEvent);
+    final mask = verbose ? 0x1f : 0x07;
+    final err = _b.init(_callable!.nativeFunction, mask);
+    if (err != 0) {
+      throw PlayBridgeException(err, _b.errorString(err).toDartString());
+    }
+    _ready = true;
+  }
+
+  void setVerboseLogs(bool verbose) => _b.setLogMask(verbose ? 0x1f : 0x07);
+
+  void _onEvent(int type, Pointer<Utf8> json) {
+    final String text;
+    try {
+      text = json.toDartString();
+    } finally {
+      _b.free(json.cast());
+    }
+    final Map<String, dynamic> data;
+    try {
+      data = jsonDecode(text) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
+    switch (type) {
+      case 0:
+        _logs.add(LogLine(data['level'] as int? ?? 4, data['msg'] as String? ?? ''));
+      case 1:
+        final hosts = (data['hosts'] as List? ?? const [])
+            .map((h) => DiscoveredHost.fromJson(h as Map<String, dynamic>))
+            .toList();
+        _discovery.add(hosts);
+      case 2:
+        _regist.add(RegistResult(data));
+      case 3:
+        final ev = SessionEvent(data);
+        if (ev.type == 'rumble') {
+          _channel.invokeMethod('rumble', {'left': ev.get<int>('left') ?? 0, 'right': ev.get<int>('right') ?? 0});
+        }
+        _session.add(ev);
+    }
+  }
+
+  void _check(int err) {
+    if (err != 0) throw PlayBridgeException(err, _b.errorString(err).toDartString());
+  }
+
+  // ---------------------------------------------------------------- discovery
+
+  void startDiscovery() => _check(_b.discoveryStart());
+  void stopDiscovery() => _b.discoveryStop();
+
+  void addDiscoveryHost(String host) => using((arena) {
+        _check(_b.discoveryAddHost(host.toNativeUtf8(allocator: arena)));
+      });
+
+  void clearDiscoveryHosts() => _b.discoveryClearHosts();
+
+  /// Wakes a console in rest mode.
+  void wakeup(String host, Uint8List registKey, {required bool ps5}) => using((arena) {
+        final key = arena<Uint8>(16);
+        key.asTypedList(16).setAll(0, registKey.take(16));
+        _check(_b.wakeup(host.toNativeUtf8(allocator: arena), key, ps5 ? 1 : 0));
+      });
+
+  // -------------------------------------------------------------- registration
+
+  /// Pairs with a console. [target]: 1000100 PS5, 1000 PS4 >= 8.0, 900 PS4 7.x, 800 PS4 < 7.
+  void startRegistration({
+    required String host,
+    required int target,
+    required int pin,
+    Uint8List? psnAccountId,
+    String? psnOnlineId,
+    bool broadcast = false,
+  }) =>
+      using((arena) {
+        Pointer<Uint8> account = nullptr;
+        if (psnAccountId != null) {
+          account = arena<Uint8>(8);
+          account.asTypedList(8).setAll(0, psnAccountId.take(8));
+        }
+        final online = (psnOnlineId == null || psnOnlineId.isEmpty) ? nullptr : psnOnlineId.toNativeUtf8(allocator: arena);
+        _check(_b.registStart(host.toNativeUtf8(allocator: arena), target, account, online, pin, broadcast ? 1 : 0));
+      });
+
+  void cancelRegistration() => _b.registCancel();
+
+  // ------------------------------------------------------------------ session
+
+  void startSession(SessionConfig c) => using((arena) {
+        final cfg = arena<PBSessionConfigStruct>();
+        cfg.ref.host = c.host.toNativeUtf8(allocator: arena);
+        cfg.ref.ps5 = c.ps5 ? 1 : 0;
+        for (var i = 0; i < 16; i++) {
+          cfg.ref.registKey[i] = i < c.registKey.length ? c.registKey[i] : 0;
+          cfg.ref.morning[i] = i < c.morning.length ? c.morning[i] : 0;
+        }
+        for (var i = 0; i < 8; i++) {
+          final id = c.psnAccountId;
+          cfg.ref.psnAccountId[i] = (id != null && i < id.length) ? id[i] : 0;
+        }
+        cfg.ref.width = c.width;
+        cfg.ref.height = c.height;
+        cfg.ref.fps = c.fps;
+        cfg.ref.bitrateKbps = c.bitrateKbps;
+        cfg.ref.codec = c.codec.index;
+        cfg.ref.enableDualsense = c.dualSense ? 1 : 0;
+        cfg.ref.hwDecode = c.hardwareDecode ? 1 : 0;
+        cfg.ref.audioEnabled = c.audio ? 1 : 0;
+        cfg.ref.audioBufferMs = c.audioBufferMs;
+        cfg.ref.packetLossMax = 0;
+        _check(_b.sessionStart(cfg));
+      });
+
+  void stopSession() => _b.sessionStop();
+
+  void setLoginPin(String pin) => using((arena) {
+        _check(_b.sessionSetLoginPin(pin.toNativeUtf8(allocator: arena)));
+      });
+
+  void goHome() => _b.sessionGoHome();
+  void sleepConsole() => _b.sessionSleepConsole();
+  void requestKeyframe() => _b.sessionRequestIdr();
+
+  void keyboardSetText(String text) => using((arena) {
+        _b.sessionKeyboardSetText(text.toNativeUtf8(allocator: arena));
+      });
+  void keyboardAccept() => _b.sessionKeyboardAccept();
+  void keyboardReject() => _b.sessionKeyboardReject();
+
+  StreamStats stats() => using((arena) {
+        final s = arena<PBStatsStruct>();
+        _b.sessionGetStats(s);
+        return StreamStats(
+          running: s.ref.running != 0,
+          width: s.ref.width,
+          height: s.ref.height,
+          fps: s.ref.fps,
+          bitrateMbps: s.ref.bitrateMbps,
+          framesLost: s.ref.framesLost,
+          rttMs: s.ref.rttMs,
+          audioLatencyMs: s.ref.audioLatencyMs,
+        );
+      });
+
+  // -------------------------------------------------------------------- input
+
+  void setInputState(
+    int source, {
+    int buttons = 0,
+    int l2 = 0,
+    int r2 = 0,
+    int lx = 0,
+    int ly = 0,
+    int rx = 0,
+    int ry = 0,
+  }) {
+    if (!_ready) return;
+    var b = buttons;
+    if (l2 > 0) b |= PBButtons.l2;
+    if (r2 > 0) b |= PBButtons.r2;
+    _b.inputSetState(source, b, l2.clamp(0, 255), r2.clamp(0, 255), lx.clamp(-32768, 32767),
+        ly.clamp(-32768, 32767), rx.clamp(-32768, 32767), ry.clamp(-32768, 32767));
+  }
+
+  /// Touchpad: action 0 down, 1 move, 2 up. Coordinates in 1920x1080 space.
+  int touch(int action, int id, double x, double y) =>
+      _ready ? _b.inputTouch(action, id, x.clamp(0, 1919).round(), y.clamp(0, 1079).round()) : -1;
+
+  void motion(double gx, double gy, double gz, double ax, double ay, double az) =>
+      _b.inputMotion(gx, gy, gz, ax, ay, az);
+
+  void setRumbleEnabled(bool on) => _b.inputSetRumbleEnabled(on ? 1 : 0);
+
+  // -------------------------------------------------------------------- audio
+
+  void setVolume(double v) => _b.audioSetVolume(v);
+  void setMuted(bool muted) => _b.audioSetMuted(muted ? 1 : 0);
+
+  // --------------------------------------------------------- platform helpers
+
+  Future<int> createVideoTexture(int width, int height) async =>
+      (await _channel.invokeMethod<int>('createVideoTexture', {'width': width, 'height': height}))!;
+
+  Future<void> disposeVideoTexture() => _channel.invokeMethod('disposeVideoTexture');
+  Future<void> setFullscreen(bool on) => _channel.invokeMethod('setFullscreen', on);
+  Future<void> setKeepScreenOn(bool on) => _channel.invokeMethod('setKeepScreenOn', on);
+  Future<void> setGamepadCapture(bool on) => _channel.invokeMethod('setGamepadCapture', on);
+  Future<void> setSwapConfirm(bool on) async {
+    try {
+      await _channel.invokeMethod('setSwapConfirm', on);
+    } on MissingPluginException {
+      // desktop
+    }
+  }
+
+  Future<List<String>> connectedGamepads() async {
+    try {
+      return (await _channel.invokeListMethod<String>('connectedGamepads')) ?? const [];
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+}

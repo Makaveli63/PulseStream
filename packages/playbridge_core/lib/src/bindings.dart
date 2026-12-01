@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Raw dart:ffi bindings for src/pb_core.h.
+
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:ffi/ffi.dart';
+
+DynamicLibrary _open() {
+  if (Platform.isWindows) return DynamicLibrary.open('playbridge_core.dll');
+  if (Platform.isMacOS) return DynamicLibrary.open('libplaybridge_core.dylib');
+  return DynamicLibrary.open('libplaybridge_core.so');
+}
+
+/// Controller buttons (same values as ChiakiControllerButton).
+abstract final class PBButtons {
+  static const cross = 1 << 0;
+  static const circle = 1 << 1;
+  static const square = 1 << 2;
+  static const triangle = 1 << 3;
+  static const dpadLeft = 1 << 4;
+  static const dpadRight = 1 << 5;
+  static const dpadUp = 1 << 6;
+  static const dpadDown = 1 << 7;
+  static const l1 = 1 << 8;
+  static const r1 = 1 << 9;
+  static const l3 = 1 << 10;
+  static const r3 = 1 << 11;
+  static const options = 1 << 12;
+  static const share = 1 << 13;
+  static const touchpad = 1 << 14;
+  static const ps = 1 << 15;
+  static const l2 = 1 << 16;
+  static const r2 = 1 << 17;
+}
+
+abstract final class PBInputSource {
+  static const touchUi = 0;
+  static const keyboard = 1;
+  static const platform = 2;
+  static const sdl = 3;
+}
+
+final class PBSessionConfigStruct extends Struct {
+  external Pointer<Utf8> host;
+  @Int32()
+  external int ps5;
+  @Array(16)
+  external Array<Uint8> registKey;
+  @Array(16)
+  external Array<Uint8> morning;
+  @Array(8)
+  external Array<Uint8> psnAccountId;
+  @Int32()
+  external int width;
+  @Int32()
+  external int height;
+  @Int32()
+  external int fps;
+  @Int32()
+  external int bitrateKbps;
+  @Int32()
+  external int codec;
+  @Int32()
+  external int enableDualsense;
+  @Int32()
+  external int hwDecode;
+  @Int32()
+  external int audioEnabled;
+  @Int32()
+  external int audioBufferMs;
+  @Double()
+  external double packetLossMax;
+}
+
+final class PBStatsStruct extends Struct {
+  @Int32()
+  external int running;
+  @Int32()
+  external int width;
+  @Int32()
+  external int height;
+  @Double()
+  external double fps;
+  @Double()
+  external double bitrateMbps;
+  @Int32()
+  external int framesLost;
+  @Double()
+  external double rttMs;
+  @Double()
+  external double audioLatencyMs;
+}
+
+typedef PBEventCallbackNative = Void Function(Int32 type, Pointer<Utf8> json);
+
+class PBBindings {
+  PBBindings() : _lib = _open() {
+    init = _lib.lookupFunction<Int32 Function(Pointer<NativeFunction<PBEventCallbackNative>>, Uint32),
+        int Function(Pointer<NativeFunction<PBEventCallbackNative>>, int)>('pb_init');
+    setLogMask = _lib.lookupFunction<Void Function(Uint32), void Function(int)>('pb_set_log_mask');
+    free = _lib.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('pb_free');
+    version = _lib.lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>('pb_version');
+    errorString = _lib.lookupFunction<Pointer<Utf8> Function(Int32), Pointer<Utf8> Function(int)>('pb_error_string');
+
+    discoveryStart = _lib.lookupFunction<Int32 Function(), int Function()>('pb_discovery_start');
+    discoveryStop = _lib.lookupFunction<Void Function(), void Function()>('pb_discovery_stop');
+    discoveryAddHost =
+        _lib.lookupFunction<Int32 Function(Pointer<Utf8>), int Function(Pointer<Utf8>)>('pb_discovery_add_host');
+    discoveryClearHosts = _lib.lookupFunction<Void Function(), void Function()>('pb_discovery_clear_hosts');
+    wakeup = _lib.lookupFunction<Int32 Function(Pointer<Utf8>, Pointer<Uint8>, Int32),
+        int Function(Pointer<Utf8>, Pointer<Uint8>, int)>('pb_wakeup');
+
+    registStart = _lib.lookupFunction<
+        Int32 Function(Pointer<Utf8>, Int32, Pointer<Uint8>, Pointer<Utf8>, Uint32, Int32),
+        int Function(Pointer<Utf8>, int, Pointer<Uint8>, Pointer<Utf8>, int, int)>('pb_regist_start');
+    registCancel = _lib.lookupFunction<Void Function(), void Function()>('pb_regist_cancel');
+
+    sessionStart = _lib.lookupFunction<Int32 Function(Pointer<PBSessionConfigStruct>),
+        int Function(Pointer<PBSessionConfigStruct>)>('pb_session_start');
+    sessionStop = _lib.lookupFunction<Void Function(), void Function()>('pb_session_stop');
+    sessionSetLoginPin =
+        _lib.lookupFunction<Int32 Function(Pointer<Utf8>), int Function(Pointer<Utf8>)>('pb_session_set_login_pin');
+    sessionGoHome = _lib.lookupFunction<Void Function(), void Function()>('pb_session_go_home');
+    sessionSleepConsole = _lib.lookupFunction<Void Function(), void Function()>('pb_session_sleep_console');
+    sessionRequestIdr = _lib.lookupFunction<Void Function(), void Function()>('pb_session_request_idr');
+    sessionKeyboardSetText = _lib
+        .lookupFunction<Void Function(Pointer<Utf8>), void Function(Pointer<Utf8>)>('pb_session_keyboard_set_text');
+    sessionKeyboardAccept = _lib.lookupFunction<Void Function(), void Function()>('pb_session_keyboard_accept');
+    sessionKeyboardReject = _lib.lookupFunction<Void Function(), void Function()>('pb_session_keyboard_reject');
+    sessionGetStats = _lib.lookupFunction<Void Function(Pointer<PBStatsStruct>), void Function(Pointer<PBStatsStruct>)>(
+        'pb_session_get_stats');
+
+    inputSetState = _lib.lookupFunction<Void Function(Int32, Uint32, Uint8, Uint8, Int16, Int16, Int16, Int16),
+        void Function(int, int, int, int, int, int, int, int)>('pb_input_set_state');
+    inputTouch = _lib.lookupFunction<Int32 Function(Int32, Int32, Uint16, Uint16), int Function(int, int, int, int)>(
+        'pb_input_touch');
+    inputMotion = _lib.lookupFunction<Void Function(Float, Float, Float, Float, Float, Float),
+        void Function(double, double, double, double, double, double)>('pb_input_motion');
+    inputSetRumbleEnabled =
+        _lib.lookupFunction<Void Function(Int32), void Function(int)>('pb_input_set_rumble_enabled');
+
+    audioSetVolume = _lib.lookupFunction<Void Function(Float), void Function(double)>('pb_audio_set_volume');
+    audioSetMuted = _lib.lookupFunction<Void Function(Int32), void Function(int)>('pb_audio_set_muted');
+  }
+
+  final DynamicLibrary _lib;
+
+  late final int Function(Pointer<NativeFunction<PBEventCallbackNative>>, int) init;
+  late final void Function(int) setLogMask;
+  late final void Function(Pointer<Void>) free;
+  late final Pointer<Utf8> Function() version;
+  late final Pointer<Utf8> Function(int) errorString;
+
+  late final int Function() discoveryStart;
+  late final void Function() discoveryStop;
+  late final int Function(Pointer<Utf8>) discoveryAddHost;
+  late final void Function() discoveryClearHosts;
+  late final int Function(Pointer<Utf8>, Pointer<Uint8>, int) wakeup;
+
+  late final int Function(Pointer<Utf8>, int, Pointer<Uint8>, Pointer<Utf8>, int, int) registStart;
+  late final void Function() registCancel;
+
+  late final int Function(Pointer<PBSessionConfigStruct>) sessionStart;
+  late final void Function() sessionStop;
+  late final int Function(Pointer<Utf8>) sessionSetLoginPin;
+  late final void Function() sessionGoHome;
+  late final void Function() sessionSleepConsole;
+  late final void Function() sessionRequestIdr;
+  late final void Function(Pointer<Utf8>) sessionKeyboardSetText;
+  late final void Function() sessionKeyboardAccept;
+  late final void Function() sessionKeyboardReject;
+  late final void Function(Pointer<PBStatsStruct>) sessionGetStats;
+
+  late final void Function(int, int, int, int, int, int, int, int) inputSetState;
+  late final int Function(int, int, int, int) inputTouch;
+  late final void Function(double, double, double, double, double, double) inputMotion;
+  late final void Function(int) inputSetRumbleEnabled;
+
+  late final void Function(double) audioSetVolume;
+  late final void Function(int) audioSetMuted;
+}

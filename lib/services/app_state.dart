@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:playbridge_core/playbridge_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/console.dart';
+import '../models/settings.dart';
+
+class _SeenHost {
+  _SeenHost(this.host) : lastSeen = DateTime.now();
+  DiscoveredHost host;
+  DateTime lastSeen;
+}
+
+/// Global application state: paired consoles, settings, discovery, logs.
+class AppState extends ChangeNotifier {
+  AppState._();
+
+  static final AppState instance = AppState._();
+
+  static const _kConsoles = 'consoles_v1';
+  static const _kSettings = 'settings_v1';
+
+  final core = PlayBridgeCore.instance;
+  late SharedPreferences _prefs;
+
+  final List<RegisteredConsole> consoles = [];
+  AppSettings settings = AppSettings();
+  String? initError;
+
+  final Map<String, _SeenHost> _seen = {};
+  final List<LogLine> logs = [];
+  Timer? _pruneTimer;
+  StreamSubscription<List<DiscoveredHost>>? _discoverySub;
+  StreamSubscription<LogLine>? _logSub;
+  bool _discovering = false;
+
+  bool get isMobile => Platform.isAndroid || Platform.isIOS;
+  bool get touchControlsEnabled => settings.touchControls ?? isMobile;
+
+  Future<void> load() async {
+    _prefs = await SharedPreferences.getInstance();
+    final raw = _prefs.getString(_kConsoles);
+    if (raw != null) {
+      try {
+        consoles
+          ..clear()
+          ..addAll((jsonDecode(raw) as List).map((e) => RegisteredConsole.fromJson(e as Map<String, dynamic>)));
+      } catch (_) {}
+    }
+    final rawSettings = _prefs.getString(_kSettings);
+    if (rawSettings != null) {
+      try {
+        settings = AppSettings.fromJson(jsonDecode(rawSettings) as Map<String, dynamic>);
+      } catch (_) {}
+    }
+
+    try {
+      core.init(verbose: settings.verboseLogs);
+    } catch (e) {
+      initError = e.toString();
+    }
+    if (core.isReady) {
+      _logSub = core.logs.listen((l) {
+        logs.add(l);
+        if (logs.length > 1000) logs.removeRange(0, logs.length - 1000);
+      });
+      core.setVolume(settings.volume);
+      core.setRumbleEnabled(settings.rumble);
+      core.setSwapConfirm(settings.swapConfirm);
+    }
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------- persistence
+
+  Future<void> saveConsoles() async {
+    await _prefs.setString(_kConsoles, jsonEncode(consoles.map((c) => c.toJson()).toList()));
+    notifyListeners();
+  }
+
+  Future<void> saveSettings() async {
+    await _prefs.setString(_kSettings, jsonEncode(settings.toJson()));
+    if (core.isReady) {
+      core.setVolume(settings.volume);
+      core.setRumbleEnabled(settings.rumble);
+      core.setVerboseLogs(settings.verboseLogs);
+      core.setSwapConfirm(settings.swapConfirm);
+    }
+    notifyListeners();
+  }
+
+  Future<void> addConsole(RegisteredConsole c) async {
+    consoles.removeWhere((e) => e.mac.toLowerCase() == c.mac.toLowerCase());
+    consoles.add(c);
+    await saveConsoles();
+    _syncManualProbes();
+  }
+
+  Future<void> removeConsole(RegisteredConsole c) async {
+    consoles.remove(c);
+    await saveConsoles();
+    _syncManualProbes();
+  }
+
+  // --------------------------------------------------------------- discovery
+
+  void startDiscovery() {
+    if (!core.isReady || _discovering) return;
+    _discovering = true;
+    _discoverySub = core.discovery.listen(_onDiscovery);
+    try {
+      core.startDiscovery();
+    } catch (_) {}
+    _syncManualProbes();
+    _pruneTimer = Timer.periodic(const Duration(seconds: 2), (_) => _prune());
+  }
+
+  void stopDiscovery() {
+    if (!_discovering) return;
+    _discovering = false;
+    _pruneTimer?.cancel();
+    _discoverySub?.cancel();
+    core.stopDiscovery();
+  }
+
+  void _syncManualProbes() {
+    if (!_discovering) return;
+    core.clearDiscoveryHosts();
+    for (final c in consoles.where((c) => c.manualHost && c.host.isNotEmpty)) {
+      try {
+        core.addDiscoveryHost(c.host);
+      } catch (_) {}
+    }
+  }
+
+  void _onDiscovery(List<DiscoveredHost> hosts) {
+    var changed = false;
+    for (final h in hosts) {
+      final key = (h.hostId.isNotEmpty ? h.hostId : h.address).toLowerCase();
+      final prev = _seen[key];
+      if (prev == null || prev.host.state != h.state || prev.host.address != h.address ||
+          prev.host.runningAppName != h.runningAppName) {
+        changed = true;
+      }
+      if (prev == null) {
+        _seen[key] = _SeenHost(h);
+      } else {
+        prev
+          ..host = h
+          ..lastSeen = DateTime.now();
+      }
+      // keep the address of paired consoles up to date (DHCP changes)
+      for (final c in consoles) {
+        if (!c.manualHost && c.mac.toLowerCase() == h.hostId.toLowerCase() && c.host != h.address) {
+          c.host = h.address;
+          saveConsoles();
+        }
+      }
+    }
+    if (changed) notifyListeners();
+  }
+
+  void _prune() {
+    final now = DateTime.now();
+    final before = _seen.length;
+    _seen.removeWhere((_, v) => now.difference(v.lastSeen) > const Duration(seconds: 7));
+    if (_seen.length != before) notifyListeners();
+  }
+
+  List<DiscoveredHost> get discoveredHosts => _seen.values.map((s) => s.host).toList();
+
+  DiscoveredHost? discoveredFor(RegisteredConsole c) {
+    for (final s in _seen.values) {
+      if (s.host.hostId.toLowerCase() == c.mac.toLowerCase()) return s.host;
+    }
+    for (final s in _seen.values) {
+      if (s.host.address == c.host) return s.host;
+    }
+    return null;
+  }
+
+  /// Discovered consoles that are not paired yet.
+  List<DiscoveredHost> get unpairedHosts => discoveredHosts
+      .where((h) => !consoles.any((c) => c.mac.toLowerCase() == h.hostId.toLowerCase()))
+      .toList();
+
+  @override
+  void dispose() {
+    stopDiscovery();
+    _logSub?.cancel();
+    super.dispose();
+  }
+}

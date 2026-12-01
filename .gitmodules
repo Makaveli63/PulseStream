@@ -1,0 +1,3 @@
+[submodule "packages/playbridge_core/src/chiaki-ng"]
+	path = packages/playbridge_core/src/chiaki-ng
+	url = https://github.com/streetpea/chiaki-ng.git
