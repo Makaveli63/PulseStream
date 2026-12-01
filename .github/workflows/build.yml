@@ -177,6 +177,7 @@ jobs:
   ios:
     name: iOS (IPA non signée)
     runs-on: macos-15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
