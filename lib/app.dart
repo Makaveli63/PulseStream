@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import 'package:material_ui/material_ui.dart';
 
-import 'screens/home_screen.dart';
+import 'screens/splash_screen.dart';
 import 'ui/glass.dart';
 import 'widgets/game_backdrop.dart';
 
@@ -45,7 +45,7 @@ class PulseStreamApp extends StatelessWidget {
       builder: (context, child) => AuroraBackground(
         child: Stack(fit: StackFit.expand, children: [const HeroBackdrop(), ?child]),
       ),
-      home: const HomeScreen(),
+      home: const SplashScreen(),
     );
   }
 }

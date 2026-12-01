@@ -44,7 +44,7 @@ set(CHIAKI_IS_SWITCH OFF)
 set(CHIAKI_ENABLE_TESTS OFF)
 set(CHIAKI_ENABLE_FFMPEG_DECODER OFF)
 set(CHIAKI_ENABLE_PI_DECODER OFF)
-set(CHIAKI_LIB_ENABLE_OPUS OFF) # we decode Opus ourselves
+set(CHIAKI_LIB_ENABLE_OPUS ON) # chiaki's Opus encoder sends the microphone
 set(CHIAKI_LIB_ENABLE_MBEDTLS OFF)
 set(CHIAKI_ENABLE_STEAM_SHORTCUT OFF)
 set(CHIAKI_USE_SYSTEM_JERASURE OFF)
@@ -96,13 +96,6 @@ if(CHIAKI_LIB_MINIUPNPC_EXTERNAL_PROJECT)
 	include(MiniupnpcExternalProject)
 endif()
 
-add_subdirectory("${CHIAKI_DIR}/lib" "${CMAKE_CURRENT_BINARY_DIR}/chiaki-lib" EXCLUDE_FROM_ALL)
-if(IOS)
-	target_include_directories(chiaki-lib PRIVATE ${PB_LIBEVENT_INCLUDE_DIRS})
-	target_link_libraries(chiaki-lib event_core_static)
-endif()
-set(PROJECT_SOURCE_DIR "${PB_SAVED_PROJECT_SOURCE_DIR}")
-
 #############################################################################
 # Opus
 #############################################################################
@@ -117,6 +110,14 @@ if(PB_FETCH_OPUS)
 		URL_HASH SHA256=65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1)
 	FetchContent_MakeAvailable(opus)
 	set(PB_OPUS_TARGET opus)
+	# chiaki includes <opus/opus.h>: expose the headers under an opus/ prefix
+	set(PB_OPUS_PREFIX_INCLUDE "${CMAKE_BINARY_DIR}/_deps/opus-prefix-include")
+	file(MAKE_DIRECTORY "${PB_OPUS_PREFIX_INCLUDE}")
+	if(NOT EXISTS "${PB_OPUS_PREFIX_INCLUDE}/opus")
+		file(CREATE_LINK "${opus_SOURCE_DIR}/include" "${PB_OPUS_PREFIX_INCLUDE}/opus" SYMBOLIC)
+	endif()
+	set(Opus_INCLUDE_DIRS "${PB_OPUS_PREFIX_INCLUDE};${opus_SOURCE_DIR}/include" CACHE STRING "" FORCE)
+	set(Opus_LIBRARIES opus CACHE STRING "" FORCE)
 else()
 	find_package(Opus CONFIG QUIET)
 	if(TARGET Opus::opus)
@@ -127,6 +128,13 @@ else()
 		set(PB_OPUS_TARGET PkgConfig::PB_OPUS)
 	endif()
 endif()
+
+add_subdirectory("${CHIAKI_DIR}/lib" "${CMAKE_CURRENT_BINARY_DIR}/chiaki-lib" EXCLUDE_FROM_ALL)
+if(IOS)
+	target_include_directories(chiaki-lib PRIVATE ${PB_LIBEVENT_INCLUDE_DIRS})
+	target_link_libraries(chiaki-lib event_core_static)
+endif()
+set(PROJECT_SOURCE_DIR "${PB_SAVED_PROJECT_SOURCE_DIR}")
 
 #############################################################################
 # PulseStream core
