@@ -5,6 +5,7 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:playbridge_core/playbridge_core.dart';
 
@@ -237,6 +238,7 @@ class _RoundButtonState extends State<_RoundButton> {
     final now = _pointers.isNotEmpty;
     if (was != now) {
       widget.onChanged(now);
+      if (now) HapticFeedback.selectionClick(); // short tick, like a real button
       setState(() {});
     }
   }
