@@ -111,10 +111,15 @@ jobs:
 
       - uses: ilammy/msvc-dev-cmd@v1
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Tools
         run: |
           choco install -y ninja protoc
-          python -m pip install --upgrade protobuf
+          python -m pip install --upgrade protobuf grpcio-tools
+          python -c "import google.protobuf; print('protobuf', google.protobuf.__version__)"
 
       - name: FFmpeg (shared, LGPL)
         shell: pwsh

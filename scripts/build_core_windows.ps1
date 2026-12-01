@@ -23,6 +23,10 @@ Set-Location $root
 
 if (-not $VcpkgRoot) { throw "VCPKG_ROOT is not set" }
 $FfmpegDir = (Resolve-Path $FfmpegDir).Path
+# Use the same Python as the one where `pip install protobuf` was run
+# (the nanopb generator imports google.protobuf).
+$Python = (Get-Command python).Source
+Write-Host "Python: $Python"
 
 cmake -S packages/playbridge_core/src -B $BuildDir -G Ninja `
   -DCMAKE_BUILD_TYPE=Release `
@@ -32,6 +36,7 @@ cmake -S packages/playbridge_core/src -B $BuildDir -G Ninja `
   "-DVCPKG_MANIFEST_DIR=$root\ci\windows" `
   "-DVCPKG_INSTALLED_DIR=$root\$VcpkgInstalled" `
   "-DFFMPEG_ROOT=$FfmpegDir" `
+  "-DPython3_EXECUTABLE=$Python" `
   "-DCMAKE_INSTALL_PREFIX=$root\$InstallDir"
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
 
