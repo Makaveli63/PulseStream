@@ -151,7 +151,7 @@ object PlaybridgeGamepad {
     }
 
     fun connectedGamepads(): List<String> =
-        InputDevice.getDeviceIds().mapNotNull { id ->
+        InputDevice.getDeviceIds().toList().mapNotNull { id ->
             val d = InputDevice.getDevice(id) ?: return@mapNotNull null
             // TV remotes also report DPAD: only list real game controllers
             val pad = (d.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
