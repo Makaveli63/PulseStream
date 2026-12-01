@@ -1,5 +1,5 @@
 name: playbridge_core
-description: "PlayBridge native core: PlayStation Remote Play protocol (libchiaki from chiaki-ng), audio/video decoding and controller input, exposed to Flutter via dart:ffi."
+description: "PulseStream native core: PlayStation Remote Play protocol (libchiaki from chiaki-ng), audio/video decoding and controller input, exposed to Flutter via dart:ffi."
 version: 0.1.0
 publish_to: none
 

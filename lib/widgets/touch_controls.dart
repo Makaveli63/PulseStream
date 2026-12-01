@@ -17,7 +17,7 @@ class _PadState {
   double lx = 0, ly = 0, rx = 0, ry = 0;
 
   void push() {
-    PlayBridgeCore.instance.setInputState(
+    PulseStreamCore.instance.setInputState(
       PBInputSource.touchUi,
       buttons: buttons,
       l2: l2,
@@ -480,7 +480,7 @@ class _TouchpadState extends State<_Touchpad> {
 
   @override
   Widget build(BuildContext context) {
-    final core = PlayBridgeCore.instance;
+    final core = PulseStreamCore.instance;
     return LayoutBuilder(
       builder: (context, box) {
         _size = Size(box.maxWidth, box.maxHeight);

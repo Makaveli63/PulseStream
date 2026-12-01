@@ -7,5 +7,5 @@ import 'services/app_state.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppState.instance.load();
-  runApp(const PlayBridgeApp());
+  runApp(const PulseStreamApp());
 }

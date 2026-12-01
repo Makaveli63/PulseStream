@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Builds the PlayBridge native core (libchiaki + PlayBridge) on Windows with
+# Builds the PulseStream native core (libchiaki + PulseStream) on Windows with
 # clang-cl + Ninja, then gathers every runtime DLL into $InstallDir\bin.
 # Afterwards:  $env:PLAYBRIDGE_CORE_DIR = "<repo>\core-install"; flutter build windows
 #

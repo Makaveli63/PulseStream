@@ -5,8 +5,8 @@ import 'screens/home_screen.dart';
 import 'ui/glass.dart';
 import 'widgets/game_backdrop.dart';
 
-class PlayBridgeApp extends StatelessWidget {
-  const PlayBridgeApp({super.key});
+class PulseStreamApp extends StatelessWidget {
+  const PulseStreamApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +24,7 @@ class PlayBridgeApp extends StatelessWidget {
       },
     );
     return MaterialApp(
-      title: 'PlayBridge',
+      title: 'PulseStream',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
       darkTheme: ThemeData(

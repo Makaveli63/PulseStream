@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// Windows side of the PlayBridge plugin: exposes decoded video frames as a
+// Windows side of the PulseStream plugin: exposes decoded video frames as a
 // Flutter pixel-buffer texture and toggles borderless fullscreen.
 
 #include "playbridge_core_plugin.h"

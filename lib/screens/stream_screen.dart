@@ -40,7 +40,7 @@ class _StreamScreenState extends State<StreamScreen> {
   final _keyboard = KeyboardInput();
   final _focus = FocusNode();
 
-  PlayBridgeCore get core => state.core;
+  PulseStreamCore get core => state.core;
 
   _Phase _phase = _Phase.connecting;
   String _status = 'Connexion…';

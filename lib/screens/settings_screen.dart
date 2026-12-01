@@ -287,7 +287,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: 'Moteur ${state.core.version} · protocole chiaki-ng (AGPL-3.0)',
               onTap: () => showLicensePage(
                 context: context,
-                applicationName: 'PlayBridge',
+                applicationName: 'PulseStream',
                 applicationLegalese:
                     'Logiciel libre sous licence AGPL-3.0.\n'
                     'Protocole Remote Play : libchiaki (projet chiaki-ng).\n'

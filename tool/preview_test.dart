@@ -53,9 +53,9 @@ void main() {
       ]);
   });
 
-  testWidgets('home', (t) async => _shot(t, const PlayBridgeApp(), 'home'));
+  testWidgets('home', (t) async => _shot(t, const PulseStreamApp(), 'home'));
   testWidgets('home phone', (t) async =>
-      _shot(t, const PlayBridgeApp(), 'home_phone', size: const Size(400, 860), dpr: 2.5));
+      _shot(t, const PulseStreamApp(), 'home_phone', size: const Size(400, 860), dpr: 2.5));
 
   Widget page(Widget p) => MaterialApp(
         debugShowCheckedModeBanner: false,

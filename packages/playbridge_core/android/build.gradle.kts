@@ -41,7 +41,7 @@ android {
         }
     }
 
-    // NDK used to build libchiaki + the PlayBridge core (src/CMakeLists.txt)
+    // NDK used to build libchiaki + the PulseStream core (src/CMakeLists.txt)
     ndkVersion = "28.2.13676358"
 
     defaultConfig {

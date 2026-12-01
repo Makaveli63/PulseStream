@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// High level Dart API over the native PlayBridge core.
+// High level Dart API over the native PulseStream core.
 
 import 'dart:async';
 import 'dart:convert';
@@ -193,21 +193,21 @@ class SessionConfig {
 }
 
 /// Error raised when a native call fails.
-class PlayBridgeException implements Exception {
-  PlayBridgeException(this.code, this.message);
+class PulseStreamException implements Exception {
+  PulseStreamException(this.code, this.message);
 
   final int code;
   final String message;
 
   @override
-  String toString() => 'PlayBridgeException($code): $message';
+  String toString() => 'PulseStreamException($code): $message';
 }
 
 /// Singleton entry point.
-class PlayBridgeCore {
-  PlayBridgeCore._();
+class PulseStreamCore {
+  PulseStreamCore._();
 
-  static final PlayBridgeCore instance = PlayBridgeCore._();
+  static final PulseStreamCore instance = PulseStreamCore._();
 
   static const _channel = MethodChannel('playbridge_core');
 
@@ -243,7 +243,7 @@ class PlayBridgeCore {
     final mask = verbose ? 0x1f : 0x07;
     final err = _b.init(_callable!.nativeFunction, mask);
     if (err != 0) {
-      throw PlayBridgeException(err, _b.errorString(err).toDartString());
+      throw PulseStreamException(err, _b.errorString(err).toDartString());
     }
     _ready = true;
   }
@@ -290,7 +290,7 @@ class PlayBridgeCore {
   }
 
   void _check(int err) {
-    if (err != 0) throw PlayBridgeException(err, _b.errorString(err).toDartString());
+    if (err != 0) throw PulseStreamException(err, _b.errorString(err).toDartString());
   }
 
   // ---------------------------------------------------------------- discovery

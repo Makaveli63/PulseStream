@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// PlayBridge core: event bus, discovery, registration, session & input.
+// PulseStream core: event bus, discovery, registration, session & input.
 
 #include "pb_internal.h"
 
@@ -228,9 +228,9 @@ static void log_cb(ChiakiLogLevel level, const char *msg, void *user)
 		case CHIAKI_LOG_VERBOSE: prio = ANDROID_LOG_VERBOSE; break;
 		default: break;
 	}
-	__android_log_write(prio, "PlayBridge", msg);
+	__android_log_write(prio, "PulseStream", msg);
 #else
-	fprintf(stderr, "[PlayBridge %c] %s\n", chiaki_log_level_char(level), msg);
+	fprintf(stderr, "[PulseStream %c] %s\n", chiaki_log_level_char(level), msg);
 #endif
 	PBJson j;
 	pbj_init(&j);
@@ -255,7 +255,7 @@ PB_API int32_t pb_init(PBEventCallback cb, uint32_t log_mask)
 		return err;
 	pb_gamepad_init();
 	g_initialized = true;
-	CHIAKI_LOGI(&pb_log, "PlayBridge core " PB_VERSION " initialised");
+	CHIAKI_LOGI(&pb_log, "PulseStream core " PB_VERSION " initialised");
 	return CHIAKI_ERR_SUCCESS;
 }
 

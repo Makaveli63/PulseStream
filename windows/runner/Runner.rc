@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.playbridge" "\0"
-            VALUE "FileDescription", "playbridge" "\0"
+            VALUE "CompanyName", "PulseStream" "\0"
+            VALUE "FileDescription", "PulseStream" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "playbridge" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.playbridge. All rights reserved." "\0"
-            VALUE "OriginalFilename", "playbridge.exe" "\0"
-            VALUE "ProductName", "playbridge" "\0"
+            VALUE "InternalName", "PulseStream" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 PulseStream (AGPL-3.0)" "\0"
+            VALUE "OriginalFilename", "PulseStream.exe" "\0"
+            VALUE "ProductName", "PulseStream" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

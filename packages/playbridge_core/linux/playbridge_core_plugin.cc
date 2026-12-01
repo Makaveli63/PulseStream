@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// Linux side of the PlayBridge plugin: exposes the decoded video as a
+// Linux side of the PulseStream plugin: exposes the decoded video as a
 // Flutter pixel-buffer texture and handles window fullscreen.
 // Everything else goes through dart:ffi directly into libplaybridge_core.
 

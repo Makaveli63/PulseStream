@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.16)
 set(PROJECT_NAME "playbridge_core")
 project(${PROJECT_NAME} LANGUAGES C CXX)
 
-# Native core (libchiaki + PlayBridge) as a shared library loaded by dart:ffi.
+# Native core (libchiaki + PulseStream) as a shared library loaded by dart:ffi.
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../src" "${CMAKE_CURRENT_BINARY_DIR}/core")
 
 set(PLUGIN_NAME "playbridge_core_plugin")

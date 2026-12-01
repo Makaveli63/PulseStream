@@ -136,7 +136,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
         if (state.initError != null) {
           return GlassPage(
-            title: 'PlayBridge',
+            title: 'PulseStream',
             showBack: false,
             children: [
               GlassPanel(

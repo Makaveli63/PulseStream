@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main, playbridge]
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -45,12 +45,12 @@ jobs:
       - run: flutter build linux --release
 
       - name: Package
-        run: tar -C build/linux/x64/release/bundle -czf PlayBridge-linux-x64.tar.gz .
+        run: tar -C build/linux/x64/release/bundle -czf PulseStream-linux-x64.tar.gz .
 
       - uses: actions/upload-artifact@v5
         with:
-          name: PlayBridge-linux-x64
-          path: PlayBridge-linux-x64.tar.gz
+          name: PulseStream-linux-x64
+          path: PulseStream-linux-x64.tar.gz
 
   android:
     name: Android APK
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
           cache: gradle
 
       - uses: subosito/flutter-action@v2
@@ -92,10 +92,13 @@ jobs:
           done
           exit 1
 
+      - name: Rename APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk PulseStream.apk
+
       - uses: actions/upload-artifact@v5
         with:
-          name: PlayBridge-android
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: PulseStream-android
+          path: PulseStream.apk
 
   windows:
     name: Windows x64
@@ -150,23 +153,42 @@ jobs:
 
       - name: Package
         shell: pwsh
-        run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath PlayBridge-windows-x64.zip
+        run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath PulseStream-windows-x64.zip
 
       - uses: actions/upload-artifact@v5
         with:
-          name: PlayBridge-windows-x64
-          path: PlayBridge-windows-x64.zip
+          name: PulseStream-windows-x64
+          path: PulseStream-windows-x64.zip
 
+  # Every push to main refreshes the "latest" pre-release, so the newest
+  # APK / PC builds can be downloaded from the Releases page without a
+  # GitHub account. Tags v* produce regular releases.
   release:
     name: GitHub release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [linux, android, windows]
     runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/download-artifact@v5
         with:
           path: dist
           merge-multiple: true
+
+      - name: Replace the "latest" pre-release
+        if: github.ref == 'refs/heads/main'
+        run: |
+          gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
+          gh release create latest dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "PulseStream – dernière version" \
+            --notes "Version compilée automatiquement depuis le commit $GITHUB_SHA.
+
+          - **Android** : PulseStream.apk (autorisez l'installation d'applications inconnues)
+          - **Windows** : PulseStream-windows-x64.zip (décompressez puis lancez PulseStream.exe)
+          - **Linux** : PulseStream-linux-x64.tar.gz"
+
       - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           files: dist/*

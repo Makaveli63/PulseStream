@@ -28,7 +28,7 @@ class AppState extends ChangeNotifier {
   static const _kSettings = 'settings_v1';
   static const _kPsn = 'psn_v1';
 
-  final core = PlayBridgeCore.instance;
+  final core = PulseStreamCore.instance;
   late SharedPreferences _prefs;
 
   final List<RegisteredConsole> consoles = [];

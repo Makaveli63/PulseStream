@@ -1,6 +1,10 @@
-# PlayBridge
+<p align="center"><img src="assets/icon/app_icon.png" width="128" alt="PulseStream"></p>
 
-Client **Remote Play PS4 / PS5** libre pour **PC (Windows, Linux)** et **Android** (téléphones, tablettes, Android TV, consoles portables Android).
+# PulseStream
+
+Jouez à votre **PS5 / PS4** à la manette, sur **PC (Windows, Linux)** et **Android** (téléphones, tablettes, Android TV, consoles portables Android), à la maison comme à l'extérieur.
+
+**⬇️ Télécharger la dernière version : [page Releases](https://github.com/Makaveli63/PulseStream/releases/tag/latest)** (APK Android, Windows, Linux).
 
 Inspiré de PS Remote Play, Chiaki / chiaki-ng, PXPlay et Asobi : une seule application Flutter, un moteur natif en C, et le protocole Remote Play de **libchiaki** (projet [chiaki-ng](https://github.com/streetpea/chiaki-ng)).
 
@@ -11,7 +15,12 @@ Inspiré de PS Remote Play, Chiaki / chiaki-ng, PXPlay et Asobi : une seule appl
 | | PC (Windows / Linux) | Android |
 |---|---|---|
 | Découverte automatique des consoles sur le réseau local | ✅ | ✅ |
+| Connexion avec votre compte PlayStation Network | ✅ (navigateur) | ✅ (dans l'app) |
+| Jeu hors de chez soi via PSN, sans redirection de ports ni code PIN | ✅ | ✅ |
 | Appairage par code PIN (PS5, PS4 toutes versions) | ✅ | ✅ |
+| Fond avec la jaquette du dernier jeu lancé | ✅ | ✅ |
+| Super résolution (netteté adaptative jusqu'à la résolution de l'écran) | ✅ | ✅ |
+| Interface « verre liquide » (style Apple) | ✅ | ✅ |
 | Réveil depuis le mode repos (automatique avant le stream) | ✅ | ✅ |
 | Console sur un autre réseau (VPN / redirection de ports) | ✅ | ✅ |
 | Vidéo H.264 / H.265 (HEVC, PS5) jusqu'à 1080p 60 i/s | ✅ FFmpeg + D3D11VA / VAAPI | ✅ MediaCodec matériel |
@@ -53,9 +62,10 @@ Sur Android, les événements des manettes physiques partent directement de l'`A
    - PS5 : *Paramètres → Système → Lecture à distance → Activer la Lecture à distance*.
    - PS4 : *Paramètres → Paramètres de connexion de la Lecture à distance*.
    - Pour le réveil à distance : *Paramètres → Système → Économie d'énergie → Fonctions disponibles en mode repos → Rester connecté à Internet* + *Activer l'allumage de la PS5 via le réseau*.
-2. **Dans PlayBridge** : *Ajouter une console* (ou *Appairer* sur une console détectée).
-3. Sur la console : *Associer un appareil* (PS5) / *Ajouter un appareil* (PS4) → un **code à 8 chiffres** s'affiche, saisissez-le avec votre **ID de compte PSN**.
-4. Appuyez sur **Jouer**. La console est réveillée automatiquement si elle est en mode repos.
+2. **Dans PulseStream**, touchez **Se connecter** (PlayStation Network) : vos consoles apparaissent dans « Sur votre compte PlayStation ».
+3. Appuyez sur **Jouer**. À la maison, la connexion se fait directement sur le réseau local ; à l'extérieur (4G/5G, autre Wi-Fi), elle passe par PSN. Aucun code ni réglage de box n'est nécessaire, la console est appairée automatiquement.
+
+Sans compte PSN, vous pouvez aussi appairer une console du réseau local avec le **code à 8 chiffres** affiché par la console (*Associer un appareil* sur PS5, *Ajouter un appareil* sur PS4).
 
 ### Obtenir son ID de compte PSN
 
@@ -132,7 +142,6 @@ flutter build windows --release      # → build\windows\x64\runner\Release\
 
 ## Feuille de route
 
-- Connexion via les serveurs PSN (sans redirection de ports, comme le « Remote Play over Internet » de chiaki-ng) avec connexion PSN intégrée
 - Gyroscope du téléphone comme capteur de mouvement, haptique DualSense et gâchettes adaptatives
 - Micro (chat vocal) et capture d'écran / enregistrement
 - Éditeur de disposition de la manette tactile, profils par console
@@ -140,7 +149,7 @@ flutter build windows --release      # → build\windows\x64\runner\Release\
 
 ## Licence et crédits
 
-PlayBridge est distribué sous **GNU AGPL v3** (avec l'exception OpenSSL de chiaki), voir [LICENSE](LICENSE).
+PulseStream est distribué sous **GNU AGPL v3** (avec l'exception OpenSSL de chiaki), voir [LICENSE](LICENSE).
 
 - Protocole Remote Play : [chiaki-ng](https://github.com/streetpea/chiaki-ng) (fork de [Chiaki](https://git.sr.ht/~thestr4ng3r/chiaki)), AGPL-3.0.
 - Audio : [miniaudio](https://miniaud.io) (domaine public / MIT-0), [Opus](https://opus-codec.org) (BSD).

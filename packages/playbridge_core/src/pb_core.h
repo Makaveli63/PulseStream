@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// PlayBridge core – flat C API exposed to Dart (dart:ffi) and to the
+// PulseStream core – flat C API exposed to Dart (dart:ffi) and to the
 // platform plugins (Android JNI, Linux GTK, Windows).
 //
 // The heavy lifting (Remote Play protocol: discovery, registration,

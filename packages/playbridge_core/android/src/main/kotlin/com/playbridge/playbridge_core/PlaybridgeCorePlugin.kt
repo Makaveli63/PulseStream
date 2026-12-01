@@ -12,7 +12,7 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
 
 /**
- * Android side of PlayBridge: video surface (Flutter SurfaceProducer fed by
+ * Android side of PulseStream: video surface (Flutter SurfaceProducer fed by
  * MediaCodec in native code), screen wake lock, controller rumble.
  * Protocol / session control goes through dart:ffi.
  */

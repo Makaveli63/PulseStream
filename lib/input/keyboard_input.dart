@@ -65,7 +65,7 @@ class KeyboardInput {
     for (final k in _pressed) {
       buttons |= _buttons[k] ?? 0;
     }
-    PlayBridgeCore.instance.setInputState(
+    PulseStreamCore.instance.setInputState(
       PBInputSource.keyboard,
       buttons: buttons,
       l2: _pressed.contains(PhysicalKeyboardKey.digit1) ? 255 : 0,

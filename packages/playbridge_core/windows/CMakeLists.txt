@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.16)
 set(PROJECT_NAME "playbridge_core")
 project(${PROJECT_NAME} LANGUAGES C CXX)
 
-# The native core (libchiaki + PlayBridge) is best compiled with clang-cl
+# The native core (libchiaki + PulseStream) is best compiled with clang-cl
 # and Ninja (see scripts/build_core_windows.ps1). Point PLAYBRIDGE_CORE_DIR
 # at the install prefix produced by that script (bin/*.dll + lib/*.lib).
 # Without it, we try to build it from source with the current toolchain.

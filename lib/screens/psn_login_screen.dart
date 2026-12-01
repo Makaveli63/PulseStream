@@ -166,7 +166,7 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Votre mot de passe est saisi uniquement sur le site de Sony. PlayBridge conserve votre identifiant '
+                'Votre mot de passe est saisi uniquement sur le site de Sony. PulseStream conserve votre identifiant '
                 'de compte et un jeton de session sur cet appareil, pour lister vos consoles et jouer via Internet. '
                 'Vous pouvez vous déconnecter à tout moment dans les Réglages.',
                 style: G.caption.copyWith(color: G.tertiary, fontWeight: FontWeight.w400, height: 1.4),
@@ -210,7 +210,7 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
           const SizedBox(height: 16),
           _step(2, 'Une page presque vide affiche « redirect » : copiez son adresse (Ctrl+L puis Ctrl+C).'),
           const SizedBox(height: 16),
-          _step(3, 'Revenez ici : PlayBridge la détecte automatiquement.'),
+          _step(3, 'Revenez ici : PulseStream la détecte automatiquement.'),
           const SizedBox(height: 22),
           GlassButton(
             label: _browserOpened ? 'Rouvrir la page de connexion' : 'Ouvrir la page de connexion',
