@@ -77,117 +77,120 @@ class _TouchControlsState extends State<TouchControls> {
         final h = box.maxHeight;
         final unit = (h / 7).clamp(38.0, 70.0); // base size of a face button
         final stick = unit * 2.6;
-        return Opacity(
-          opacity: widget.opacity,
-          child: Stack(
-            children: [
-              // ---- shoulders
-              Positioned(
-                left: 16,
-                top: 12,
-                child: Row(
-                  children: [
-                    _Trigger(label: 'L2', size: unit, onChanged: (d) => _trigger(true, d)),
-                    SizedBox(width: unit * 0.25),
-                    _RoundButton(label: 'L1', size: unit, onChanged: (d) => _button(PBButtons.l1, d), wide: true),
-                  ],
-                ),
-              ),
-              Positioned(
-                right: 16,
-                top: 12,
-                child: Row(
-                  children: [
-                    _RoundButton(label: 'R1', size: unit, onChanged: (d) => _button(PBButtons.r1, d), wide: true),
-                    SizedBox(width: unit * 0.25),
-                    _Trigger(label: 'R2', size: unit, onChanged: (d) => _trigger(false, d)),
-                  ],
-                ),
-              ),
-
-              // ---- touchpad + share/options
-              Positioned(
-                top: 12,
-                left: box.maxWidth * 0.32,
-                right: box.maxWidth * 0.32,
-                height: unit * 1.6,
-                child: _Touchpad(onClick: (d) => _button(PBButtons.touchpad, d)),
-              ),
-              Positioned(
-                top: unit * 1.9,
-                left: box.maxWidth * 0.32,
-                child: _RoundButton(
-                  icon: Icons.ios_share_rounded,
-                  size: unit * 0.7,
-                  onChanged: (d) => _button(PBButtons.share, d),
-                ),
-              ),
-              Positioned(
-                top: unit * 1.9,
-                right: box.maxWidth * 0.32,
-                child: _RoundButton(
-                  icon: Icons.menu_rounded,
-                  size: unit * 0.7,
-                  onChanged: (d) => _button(PBButtons.options, d),
-                ),
-              ),
-
-              // ---- left side: d-pad + left stick
-              Positioned(
-                left: 24,
-                top: h * 0.30,
-                child: _DPad(size: unit, onChanged: _button),
-              ),
-              Positioned(
-                left: unit * 3.4,
-                bottom: 18,
-                child: _Stick(
-                  size: stick,
-                  onChanged: (x, y) {
-                    _pad
-                      ..lx = x
-                      ..ly = y;
-                    _pad.push();
-                  },
-                  onPress: (d) => _button(PBButtons.l3, d),
-                ),
-              ),
-
-              // ---- right side: face buttons + right stick
-              Positioned(
-                right: 24,
-                top: h * 0.30,
-                child: _FaceButtons(size: unit, onChanged: _button),
-              ),
-              Positioned(
-                right: unit * 3.4,
-                bottom: 18,
-                child: _Stick(
-                  size: stick,
-                  onChanged: (x, y) {
-                    _pad
-                      ..rx = x
-                      ..ry = y;
-                    _pad.push();
-                  },
-                  onPress: (d) => _button(PBButtons.r3, d),
-                ),
-              ),
-
-              // ---- PS button
-              Positioned(
-                bottom: 18,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: _RoundButton(
-                    icon: Icons.sports_esports_rounded,
-                    size: unit * 0.8,
-                    onChanged: (d) => _button(PBButtons.ps, d),
+        return Material(
+          type: MaterialType.transparency,
+          child: Opacity(
+            opacity: widget.opacity,
+            child: Stack(
+              children: [
+                // ---- shoulders
+                Positioned(
+                  left: 16,
+                  top: 12,
+                  child: Row(
+                    children: [
+                      _Trigger(label: 'L2', size: unit, onChanged: (d) => _trigger(true, d)),
+                      SizedBox(width: unit * 0.25),
+                      _RoundButton(label: 'L1', size: unit, onChanged: (d) => _button(PBButtons.l1, d), wide: true),
+                    ],
                   ),
                 ),
-              ),
-            ],
+                Positioned(
+                  right: 16,
+                  top: 12,
+                  child: Row(
+                    children: [
+                      _RoundButton(label: 'R1', size: unit, onChanged: (d) => _button(PBButtons.r1, d), wide: true),
+                      SizedBox(width: unit * 0.25),
+                      _Trigger(label: 'R2', size: unit, onChanged: (d) => _trigger(false, d)),
+                    ],
+                  ),
+                ),
+
+                // ---- touchpad + share/options
+                Positioned(
+                  top: 12,
+                  left: box.maxWidth * 0.32,
+                  right: box.maxWidth * 0.32,
+                  height: unit * 1.6,
+                  child: _Touchpad(onClick: (d) => _button(PBButtons.touchpad, d)),
+                ),
+                Positioned(
+                  top: unit * 1.9,
+                  left: box.maxWidth * 0.32,
+                  child: _RoundButton(
+                    icon: Icons.ios_share_rounded,
+                    size: unit * 0.7,
+                    onChanged: (d) => _button(PBButtons.share, d),
+                  ),
+                ),
+                Positioned(
+                  top: unit * 1.9,
+                  right: box.maxWidth * 0.32,
+                  child: _RoundButton(
+                    icon: Icons.menu_rounded,
+                    size: unit * 0.7,
+                    onChanged: (d) => _button(PBButtons.options, d),
+                  ),
+                ),
+
+                // ---- left side: d-pad + left stick
+                Positioned(
+                  left: 24,
+                  top: h * 0.30,
+                  child: _DPad(size: unit, onChanged: _button),
+                ),
+                Positioned(
+                  left: unit * 3.4,
+                  bottom: 18,
+                  child: _Stick(
+                    size: stick,
+                    onChanged: (x, y) {
+                      _pad
+                        ..lx = x
+                        ..ly = y;
+                      _pad.push();
+                    },
+                    onPress: (d) => _button(PBButtons.l3, d),
+                  ),
+                ),
+
+                // ---- right side: face buttons + right stick
+                Positioned(
+                  right: 24,
+                  top: h * 0.30,
+                  child: _FaceButtons(size: unit, onChanged: _button),
+                ),
+                Positioned(
+                  right: unit * 3.4,
+                  bottom: 18,
+                  child: _Stick(
+                    size: stick,
+                    onChanged: (x, y) {
+                      _pad
+                        ..rx = x
+                        ..ry = y;
+                      _pad.push();
+                    },
+                    onPress: (d) => _button(PBButtons.r3, d),
+                  ),
+                ),
+
+                // ---- PS button
+                Positioned(
+                  bottom: 18,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: _RoundButton(
+                      icon: Icons.sports_esports_rounded,
+                      size: unit * 0.8,
+                      onChanged: (d) => _button(PBButtons.ps, d),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -199,6 +202,7 @@ class _TouchControlsState extends State<TouchControls> {
 
 class _RoundButton extends StatefulWidget {
   const _RoundButton({
+    this.symbol,
     this.label,
     this.icon,
     this.color,
@@ -207,6 +211,7 @@ class _RoundButton extends StatefulWidget {
     this.wide = false,
   });
 
+  final PsSymbol? symbol;
   final String? label;
   final IconData? icon;
   final Color? color;
@@ -262,7 +267,9 @@ class _RoundButtonState extends State<_RoundButton> {
             shadows: [if (pressed) BoxShadow(color: color.withValues(alpha: 0.6), blurRadius: 18)],
           ),
           alignment: Alignment.center,
-          child: widget.icon != null
+          child: widget.symbol != null
+              ? PsSymbolIcon(widget.symbol!, size: widget.size * 0.42, color: color)
+              : widget.icon != null
               ? Icon(widget.icon, color: color, size: widget.size * 0.5)
               : Text(
                   widget.label ?? '',
@@ -319,17 +326,17 @@ class _FaceButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget b(String label, Color color, int bit) =>
-        _RoundButton(label: label, color: color, size: size, onChanged: (d) => onChanged(bit, d));
+    Widget b(PsSymbol symbol, Color color, int bit) =>
+        _RoundButton(symbol: symbol, color: color, size: size, onChanged: (d) => onChanged(bit, d));
     return SizedBox(
       width: size * 3,
       height: size * 3,
       child: Stack(
         children: [
-          Positioned(left: size, top: 0, child: b('△', G.triangle, PBButtons.triangle)),
-          Positioned(left: 0, top: size, child: b('□', G.square, PBButtons.square)),
-          Positioned(right: 0, top: size, child: b('○', G.circle, PBButtons.circle)),
-          Positioned(left: size, bottom: 0, child: b('✕', G.cross, PBButtons.cross)),
+          Positioned(left: size, top: 0, child: b(PsSymbol.triangle, G.triangle, PBButtons.triangle)),
+          Positioned(left: 0, top: size, child: b(PsSymbol.square, G.square, PBButtons.square)),
+          Positioned(right: 0, top: size, child: b(PsSymbol.circle, G.circle, PBButtons.circle)),
+          Positioned(left: size, bottom: 0, child: b(PsSymbol.cross, G.cross, PBButtons.cross)),
         ],
       ),
     );

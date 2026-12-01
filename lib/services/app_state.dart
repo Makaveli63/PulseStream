@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/console.dart';
 import '../models/settings.dart';
+import 'game_art.dart';
 import 'psn_auth.dart';
 
 class _SeenHost {
@@ -46,7 +47,58 @@ class AppState extends ChangeNotifier {
   bool _discovering = false;
 
   bool get isMobile => Platform.isAndroid || Platform.isIOS;
-  bool get touchControlsEnabled => settings.touchControls ?? isMobile;
+
+  /// Auto mode: on-screen controls on phones/tablets, unless a real
+  /// controller is connected.
+  bool get touchControlsEnabled => settings.touchControls ?? (isMobile && gamepads.isEmpty);
+
+  // --------------------------------------------------------------- gamepads
+
+  /// Connected physical controllers (id -> name).
+  final Map<String, String> gamepads = {};
+  Timer? _padPoll;
+  StreamSubscription<SessionEvent>? _padSub;
+
+  /// Last connection change, for the "Manette connectée" notification.
+  final _padEvents = StreamController<(bool connected, String name)>.broadcast();
+  Stream<(bool connected, String name)> get gamepadEvents => _padEvents.stream;
+
+  void _startGamepadWatch() {
+    // Desktop: SDL reports controllers through session events.
+    _padSub = core.sessionEvents.where((e) => e.type == 'gamepad').listen((e) {
+      final id = '${e.get<int>('id')}';
+      final name = e.get<String>('name') ?? 'Manette';
+      if (e.get<bool>('connected') ?? false) {
+        gamepads[id] = name;
+      } else {
+        gamepads.remove(id);
+      }
+      _padEvents.add((e.get<bool>('connected') ?? false, name));
+      notifyListeners();
+    });
+    // Android: poll the input devices (cheap) to follow Bluetooth pads.
+    if (Platform.isAndroid) {
+      Future<void> poll() async {
+        final names = await core.connectedGamepads();
+        final before = gamepads.values.toSet();
+        final now = names.toSet();
+        if (before.length == now.length && before.containsAll(now)) return;
+        for (final n in now.difference(before)) {
+          _padEvents.add((true, n));
+        }
+        for (final n in before.difference(now)) {
+          _padEvents.add((false, n));
+        }
+        gamepads
+          ..clear()
+          ..addEntries(names.asMap().entries.map((e) => MapEntry('${e.key}', e.value)));
+        notifyListeners();
+      }
+
+      poll();
+      _padPoll = Timer.periodic(const Duration(seconds: 2), (_) => poll());
+    }
+  }
 
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
@@ -79,6 +131,7 @@ class AppState extends ChangeNotifier {
       initError = e.toString();
     }
     if (core.isReady) {
+      _startGamepadWatch();
       _logSub = core.logs.listen((l) {
         logs.add(l);
         if (logs.length > 1000) logs.removeRange(0, logs.length - 1000);
@@ -174,6 +227,10 @@ class AppState extends ChangeNotifier {
       psnDevicesError = list.error == null ? null : 'Impossible de récupérer vos consoles (${list.error}).';
       notifyListeners();
     });
+    _refreshAccountGame();
+    for (final c in consoles) {
+      _resolveArt(c);
+    }
     try {
       core.listPsnDevices(await psnAccessToken());
     } catch (e) {
@@ -181,6 +238,43 @@ class AppState extends ChangeNotifier {
       psnDevicesError = e.toString();
       notifyListeners();
     }
+  }
+
+  /// Last game played on the PSN account (shown when nothing else is known).
+  GameInfo? accountLastGame;
+
+  Future<void> _resolveArt(RegisteredConsole c) async {
+    final g = c.lastGame;
+    if (g == null || g.bestImage != null) return;
+    String? token;
+    try {
+      if (psnSignedIn) token = await psnAccessToken();
+    } catch (_) {}
+    final art = await GameArt.lookup(g.titleId, name: g.name, psnToken: token);
+    if (art == null || c.lastGame?.titleId != g.titleId) return;
+    c.lastGame = art.copyWith(name: g.name.isNotEmpty ? g.name : null, playedAt: g.playedAt);
+    await saveConsoles();
+  }
+
+  Future<void> _refreshAccountGame() async {
+    try {
+      final g = await GameArt.lastPlayedOnAccount(await psnAccessToken());
+      if (g != null) {
+        accountLastGame = g;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  /// Most recent game across consoles and the PSN account: home backdrop.
+  GameInfo? get heroGame {
+    final games =
+        [
+            ...consoles.map((c) => c.lastGame),
+            accountLastGame,
+          ].whereType<GameInfo>().where((g) => g.bestImage != null).toList()
+          ..sort((a, b) => (b.playedAt ?? DateTime(2000)).compareTo(a.playedAt ?? DateTime(2000)));
+    return games.firstOrNull;
   }
 
   /// PSN consoles that are not paired with this device yet.
@@ -257,6 +351,17 @@ class AppState extends ChangeNotifier {
           ..host = h
           ..lastSeen = DateTime.now();
       }
+      // remember the game running on paired consoles (background artwork)
+      final tid = h.runningAppTitleId ?? '';
+      if (tid.isNotEmpty) {
+        for (final c in consoles.where((c) => c.mac.toLowerCase() == h.hostId.toLowerCase())) {
+          if (c.lastGame?.titleId != tid) {
+            c.lastGame = GameInfo(titleId: tid, name: h.runningAppName ?? '', playedAt: DateTime.now());
+            saveConsoles();
+            _resolveArt(c);
+          }
+        }
+      }
       // keep the address of paired consoles up to date (DHCP changes)
       for (final c in consoles) {
         if (!c.manualHost && c.mac.toLowerCase() == h.hostId.toLowerCase() && c.host != h.address) {
@@ -295,6 +400,8 @@ class AppState extends ChangeNotifier {
   void dispose() {
     stopDiscovery();
     _logSub?.cancel();
+    _padSub?.cancel();
+    _padPoll?.cancel();
     super.dispose();
   }
 }

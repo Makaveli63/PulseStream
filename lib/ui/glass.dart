@@ -243,11 +243,26 @@ class GlassPanel extends StatelessWidget {
       ),
     );
     if (shadow) {
+      // Soft drop shadow (a rounded rect is visually identical once blurred);
+      // tinted surfaces get a coloured glow, like iOS prominent buttons.
+      final glowing = t != null && tintStrength >= 0.5;
       glass = DecoratedBox(
-        decoration: ShapeDecoration(
-          shape: RoundedSuperellipseBorder(borderRadius: br),
-          shadows: [
-            BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 30, offset: const Offset(0, 14)),
+        decoration: BoxDecoration(
+          borderRadius: br,
+          boxShadow: [
+            glowing
+                ? BoxShadow(
+                    color: t.withValues(alpha: 0.38),
+                    blurRadius: 22,
+                    spreadRadius: -4,
+                    offset: const Offset(0, 8),
+                  )
+                : BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.30),
+                    blurRadius: 34,
+                    spreadRadius: -6,
+                    offset: const Offset(0, 16),
+                  ),
           ],
         ),
         child: glass,
@@ -495,7 +510,8 @@ class GlassSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final rows = <Widget>[];
     for (var i = 0; i < children.length; i++) {
-      if (i > 0) {
+      // a slider belongs to the row above it: no separator in between
+      if (i > 0 && children[i] is! GlassSlider) {
         rows.add(
           const Padding(
             padding: EdgeInsets.only(left: 18),
@@ -1033,4 +1049,64 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
       ),
     );
   }
+}
+
+// ---------------------------------------------------------------------------
+// PlayStation face-button symbols, drawn as vectors (fonts rarely have them)
+// ---------------------------------------------------------------------------
+
+enum PsSymbol { cross, circle, square, triangle }
+
+class PsSymbolIcon extends StatelessWidget {
+  const PsSymbolIcon(this.symbol, {super.key, this.size = 18, this.color = G.label, this.stroke});
+  final PsSymbol symbol;
+  final double size;
+  final Color color;
+  final double? stroke;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(size: Size.square(size), painter: _PsSymbolPainter(symbol, color, stroke ?? size * 0.12));
+}
+
+class _PsSymbolPainter extends CustomPainter {
+  _PsSymbolPainter(this.symbol, this.color, this.stroke);
+  final PsSymbol symbol;
+  final Color color;
+  final double stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final r = Rect.fromLTWH(0, 0, size.width, size.height).deflate(stroke / 2 + size.width * 0.06);
+    switch (symbol) {
+      case PsSymbol.cross:
+        canvas
+          ..drawLine(r.topLeft, r.bottomRight, p)
+          ..drawLine(r.topRight, r.bottomLeft, p);
+      case PsSymbol.circle:
+        canvas.drawCircle(r.center, r.width / 2, p);
+      case PsSymbol.square:
+        canvas.drawRRect(RRect.fromRectAndRadius(r.deflate(r.width * 0.04), Radius.circular(stroke * 0.4)), p);
+      case PsSymbol.triangle:
+        final h = r.width * math.sqrt(3) / 2;
+        final top = r.top + (r.height - h) / 2;
+        canvas.drawPath(
+          Path()
+            ..moveTo(r.center.dx, top)
+            ..lineTo(r.right, top + h)
+            ..lineTo(r.left, top + h)
+            ..close(),
+          p,
+        );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PsSymbolPainter old) => old.symbol != symbol || old.color != color || old.stroke != stroke;
 }

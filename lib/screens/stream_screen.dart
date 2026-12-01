@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,9 +9,11 @@ import 'package:playbridge_core/playbridge_core.dart';
 
 import '../input/keyboard_input.dart';
 import '../models/console.dart';
+import '../models/settings.dart';
 import '../services/app_state.dart';
 import '../util/bytes.dart';
 import '../ui/glass.dart';
+import '../widgets/game_backdrop.dart';
 import '../widgets/stats_overlay.dart';
 import '../widgets/touch_controls.dart';
 
@@ -57,8 +60,47 @@ class _StreamScreenState extends State<StreamScreen> {
     super.initState();
     _showStats = state.settings.showStats;
     _showTouch = state.touchControlsEnabled;
+    _superRes = state.settings.superRes;
+    _loadSuperResolution();
+    _padSub = state.gamepadEvents.listen((ev) {
+      if (!mounted) return;
+      final (connected, name) = ev;
+      showGlassToast(
+        context,
+        connected ? 'Manette connectée · $name' : 'Manette déconnectée',
+        icon: connected ? Icons.sports_esports_rounded : Icons.portable_wifi_off_rounded,
+      );
+      // auto mode: hide the on-screen pad when a real one is connected
+      if (state.settings.touchControls == null && state.isMobile) {
+        setState(() => _showTouch = state.gamepads.isEmpty);
+      }
+    });
     _enterStreamMode();
     _start();
+  }
+
+  // ---- super résolution (adaptive sharpening shader over the video)
+  ui.FragmentProgram? _srProgram;
+  int _superRes = 0;
+
+  Future<void> _loadSuperResolution() async {
+    if (!ui.ImageFilter.isShaderFilterSupported) return;
+    try {
+      final p = await ui.FragmentProgram.fromAsset('shaders/super_resolution.frag');
+      if (mounted) setState(() => _srProgram = p);
+    } catch (_) {}
+  }
+
+  bool get _superResAvailable => _srProgram != null;
+
+  Widget _video() {
+    Widget v = Texture(textureId: _textureId!, filterQuality: FilterQuality.medium);
+    final program = _srProgram;
+    if (_superRes > 0 && program != null) {
+      final shader = program.fragmentShader()..setFloat(2, AppSettings.superResStrength[_superRes]);
+      v = ImageFiltered(imageFilter: ui.ImageFilter.shader(shader), child: v);
+    }
+    return v;
   }
 
   Future<void> _enterStreamMode() async {
@@ -80,8 +122,11 @@ class _StreamScreenState extends State<StreamScreen> {
     }
   }
 
+  StreamSubscription<(bool, String)>? _padSub;
+
   @override
   void dispose() {
+    _padSub?.cancel();
     _sub?.cancel();
     _statsTimer?.cancel();
     _keyboard.reset();
@@ -494,6 +539,26 @@ class _StreamScreenState extends State<StreamScreen> {
                     },
                   ),
                 ),
+                if (_superResAvailable)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Super résolution', style: G.body),
+                        const SizedBox(height: 8),
+                        GlassSegmented<int>(
+                          value: _superRes,
+                          values: const [0, 1, 2, 3],
+                          label: (v) => AppSettings.superResLabels[v],
+                          onChanged: (v) {
+                            setState(() => _superRes = v);
+                            setSheet(() {});
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
                   child: GlassButton(
@@ -522,7 +587,7 @@ class _StreamScreenState extends State<StreamScreen> {
   @override
   Widget build(BuildContext context) {
     final stretch = state.settings.stretch;
-    final texture = _textureId == null ? const SizedBox.shrink() : Texture(textureId: _textureId!);
+    final texture = _textureId == null ? const SizedBox.shrink() : _video();
 
     return PopScope(
       canPop: _phase == _Phase.ended,
@@ -545,7 +610,13 @@ class _StreamScreenState extends State<StreamScreen> {
                         child: AspectRatio(aspectRatio: 16 / 9, child: texture),
                       ),
               if (_phase == _Phase.connecting || _phase == _Phase.waking)
-                _Connecting(status: _status, waking: _phase == _Phase.waking, name: widget.name, ps5: widget.ps5),
+                _Connecting(
+                  status: _status,
+                  waking: _phase == _Phase.waking,
+                  name: widget.name,
+                  ps5: widget.ps5,
+                  art: widget.console?.lastGame?.bestImage ?? state.heroGame?.bestImage,
+                ),
               if (_phase == _Phase.ended)
                 _Ended(
                   message: _error ?? 'Session terminée',
@@ -614,7 +685,8 @@ class _QuickAction extends StatelessWidget {
 }
 
 class _Connecting extends StatefulWidget {
-  const _Connecting({required this.status, required this.waking, required this.name, required this.ps5});
+  const _Connecting({required this.status, required this.waking, required this.name, required this.ps5, this.art});
+  final String? art;
   final String status;
   final bool waking;
   final String name;
@@ -637,76 +709,86 @@ class _ConnectingState extends State<_Connecting> with SingleTickerProviderState
   @override
   Widget build(BuildContext context) {
     final color = widget.waking ? G.orange : G.accent;
+    final art = widget.art;
     return AuroraBackground(
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 180,
-              height: 180,
-              child: AnimatedBuilder(
-                animation: _pulse,
-                builder: (context, _) => Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    for (var i = 0; i < 2; i++)
-                      Builder(
-                        builder: (context) {
-                          final t = (_pulse.value + i * 0.5) % 1.0;
-                          return Opacity(
-                            opacity: (1 - t) * 0.6,
-                            child: Container(
-                              width: 96 + 84 * t,
-                              height: 96 + 84 * t,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(color: color, width: 2),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    GlassPanel(
-                      radius: 48,
-                      tint: color,
-                      tintStrength: 0.35,
-                      child: SizedBox(
-                        width: 96,
-                        height: 96,
-                        child: Icon(
-                          widget.waking ? Icons.power_settings_new_rounded : Icons.sports_esports_rounded,
-                          size: 44,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 26),
-            Text(widget.name, style: G.title),
-            const SizedBox(height: 8),
-            Text(widget.status, style: G.callout),
-            if (Platform.isAndroid) ...[
-              const SizedBox(height: 26),
-              GlassPanel(
-                radius: 20,
-                shadow: false,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.gamepad_rounded, size: 18, color: G.secondary),
-                    const SizedBox(width: 8),
-                    Text('Astuce : une manette Bluetooth offre la meilleure expérience', style: G.caption),
-                  ],
-                ),
-              ),
-            ],
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (art != null) ...[
+            Transform.scale(scale: 1.1, child: GameImage(url: art, blur: 24, opacity: 0.6)),
+            const ColoredBox(color: Color(0x88000000)),
           ],
-        ),
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 180,
+                  height: 180,
+                  child: AnimatedBuilder(
+                    animation: _pulse,
+                    builder: (context, _) => Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        for (var i = 0; i < 2; i++)
+                          Builder(
+                            builder: (context) {
+                              final t = (_pulse.value + i * 0.5) % 1.0;
+                              return Opacity(
+                                opacity: (1 - t) * 0.6,
+                                child: Container(
+                                  width: 96 + 84 * t,
+                                  height: 96 + 84 * t,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: color, width: 2),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        GlassPanel(
+                          radius: 48,
+                          tint: color,
+                          tintStrength: 0.35,
+                          child: SizedBox(
+                            width: 96,
+                            height: 96,
+                            child: Icon(
+                              widget.waking ? Icons.power_settings_new_rounded : Icons.sports_esports_rounded,
+                              size: 44,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 26),
+                Text(widget.name, style: G.title),
+                const SizedBox(height: 8),
+                Text(widget.status, style: G.callout),
+                if (Platform.isAndroid) ...[
+                  const SizedBox(height: 26),
+                  GlassPanel(
+                    radius: 20,
+                    shadow: false,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.gamepad_rounded, size: 18, color: G.secondary),
+                        const SizedBox(width: 8),
+                        Text('Astuce : une manette Bluetooth offre la meilleure expérience', style: G.caption),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

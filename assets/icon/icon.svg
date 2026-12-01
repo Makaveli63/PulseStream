@@ -23,10 +23,12 @@
     </filter>
   </defs>
   <!-- squircle background -->
-  <path d="M512 0C860 0 1024 164 1024 512S860 1024 512 1024 0 860 0 512 164 0 512 0Z" fill="url(#bg)"/>
-  <path d="M512 0C860 0 1024 164 1024 512S860 1024 512 1024 0 860 0 512 164 0 512 0Z" fill="url(#glow)"/>
+  <rect width="1024" height="1024" rx="230" fill="url(#bg)"/>
+  <rect width="1024" height="1024" rx="230" fill="url(#glow)"/>
   <!-- bridge arc (stream) -->
-  <path d="M232 640 Q512 300 792 640" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="26" stroke-linecap="round"/>
+  <path d="M250 330 Q512 170 774 330" fill="none" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="22" stroke-linecap="round"/>
+  <path d="M330 390 Q512 290 694 390" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="18" stroke-linecap="round"/>
+  <g transform="translate(0 -30)">
   <!-- controller shadow -->
   <path d="M330 470 h364 c70 0 112 50 128 120 l26 118 c14 64-54 104-102 62 l-74-66 H368 l-74 66 c-48 42-116 2-102-62 l26-118 c16-70 58-120 112-120Z"
         fill="#10083A" opacity="0.45" filter="url(#soft)" transform="translate(0 24)"/>
@@ -45,6 +47,7 @@
     <circle cx="736" cy="586" r="17"/>
     <circle cx="700" cy="626" r="17"/>
   </g>
+  </g>
   <!-- glass highlight -->
-  <path d="M90 300 C200 90 420 40 640 70 C420 110 220 200 90 300Z" fill="#FFFFFF" opacity="0.16"/>
+  
 </svg>

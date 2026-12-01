@@ -153,7 +153,10 @@ object PlaybridgeGamepad {
     fun connectedGamepads(): List<String> =
         InputDevice.getDeviceIds().mapNotNull { id ->
             val d = InputDevice.getDevice(id) ?: return@mapNotNull null
-            if (!d.isVirtual && isGamepad(d.sources)) d.name else null
+            // TV remotes also report DPAD: only list real game controllers
+            val pad = (d.sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (d.sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+            if (!d.isVirtual && pad) d.name else null
         }
 
     /** Forwards console rumble to the controllers' vibration motors. */

@@ -41,6 +41,7 @@ dependencies:
   cupertino_ui: ^1.1.7
   webview_flutter: ^4.14.1
   url_launcher: ^6.3.3
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
@@ -63,6 +64,10 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - assets/icon/app_icon.png
+  shaders:
+    - shaders/super_resolution.frag
 
   # To add assets to your application, add an assets section, like this:
   # assets:

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import 'dart:typed_data';
 
+import '../services/game_art.dart';
 import '../util/bytes.dart';
 
 /// A console paired with this device (result of the registration).
@@ -15,6 +16,7 @@ class RegisteredConsole {
     required this.morningHex,
     this.manualHost = false,
     this.duidHex,
+    this.lastGame,
     DateTime? registeredAt,
   }) : registeredAt = registeredAt ?? DateTime.now();
 
@@ -47,6 +49,9 @@ class RegisteredConsole {
 
   /// PSN device id: lets the console be reached over the Internet.
   String? duidHex;
+
+  /// Game running / last launched on this console (for the background art).
+  GameInfo? lastGame;
   final DateTime registeredAt;
 
   Uint8List get registKey => hexToBytes(registKeyHex);

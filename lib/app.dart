@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'screens/home_screen.dart';
 import 'ui/glass.dart';
+import 'widgets/game_backdrop.dart';
 
 class PlayBridgeApp extends StatelessWidget {
   const PlayBridgeApp({super.key});
@@ -41,7 +42,9 @@ class PlayBridgeApp extends StatelessWidget {
         progressIndicatorTheme: const ProgressIndicatorThemeData(color: G.accent),
       ),
       // One shared aurora behind every page, so the glass has something to refract.
-      builder: (context, child) => AuroraBackground(child: child),
+      builder: (context, child) => AuroraBackground(
+        child: Stack(fit: StackFit.expand, children: [const HeroBackdrop(), ?child]),
+      ),
       home: const HomeScreen(),
     );
   }

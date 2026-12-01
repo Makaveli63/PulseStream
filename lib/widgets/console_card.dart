@@ -5,6 +5,7 @@ import 'package:playbridge_core/playbridge_core.dart';
 import '../models/console.dart';
 import '../services/app_state.dart';
 import '../ui/glass.dart';
+import 'game_backdrop.dart';
 
 class ConsoleCard extends StatelessWidget {
   const ConsoleCard({
@@ -31,90 +32,124 @@ class ConsoleCard extends StatelessWidget {
       _ when console.duidHex != null && AppState.instance.psnSignedIn => ('Via Internet', G.accent),
       _ => (console.manualHost ? 'À distance' : 'Hors ligne', G.grey),
     };
-    final app = d?.runningAppName;
+    final running = d?.runningAppName;
+    final app = (running != null && running.isNotEmpty) ? running : null;
+    final last = console.lastGame;
+    final art = last?.bestImage;
+    final gameLine = app ?? (last != null && last.name.isNotEmpty ? last.name : null);
     final glow = console.ps5 ? G.accent : const Color(0xFF5E5CE6);
 
     return GlassPanel(
       radius: 34,
       tint: glow,
       tintStrength: 0.12,
-      padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
       child: Stack(
         children: [
-          // big translucent model glyph
-          Positioned(
-            right: -6,
-            top: 26,
-            child: Text(
-              console.ps5 ? 'PS5' : 'PS4',
-              style: G.largeTitle.copyWith(
-                fontSize: 76,
-                fontWeight: FontWeight.w800,
-                color: Colors.white.withValues(alpha: 0.06),
-                letterSpacing: -3,
+          if (art != null) ...[
+            Positioned.fill(
+              child: GameImage(url: art, opacity: 0.9, alignment: Alignment.topCenter),
+            ),
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x33000000), Color(0x66000000), Color(0xE6000000)],
+                    stops: [0, 0.45, 1],
+                  ),
+                ),
               ),
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  StatusPill(label: label, color: color),
-                  const Spacer(),
-                  GlassIconButton(icon: Icons.more_horiz_rounded, size: 36, tooltip: 'Modifier', onTap: onEdit),
-                ],
-              ),
-              const Spacer(),
-              Text(
-                console.nickname,
-                style: G.title.copyWith(fontSize: 24),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Icon(
-                    app != null && app.isNotEmpty ? Icons.play_circle_fill_rounded : Icons.lan_rounded,
-                    size: 15,
-                    color: G.secondary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
+          ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
+            child: Stack(
+              children: [
+                // big translucent model glyph
+                if (art == null)
+                  Positioned(
+                    right: -6,
+                    top: 26,
                     child: Text(
-                      app != null && app.isNotEmpty ? app : (console.host.isEmpty ? '—' : console.host),
-                      style: G.callout,
+                      console.ps5 ? 'PS5' : 'PS4',
+                      style: G.largeTitle.copyWith(
+                        fontSize: 76,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white.withValues(alpha: 0.06),
+                        letterSpacing: -3,
+                      ),
+                    ),
+                  ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        StatusPill(label: label, color: color),
+                        const Spacer(),
+                        GlassIconButton(icon: Icons.more_horiz_rounded, size: 36, tooltip: 'Modifier', onTap: onEdit),
+                      ],
+                    ),
+                    const Spacer(),
+                    Text(
+                      console.nickname,
+                      style: G.title.copyWith(fontSize: 24),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: GlassButton(
-                      label: 'Jouer',
-                      icon: Icons.play_arrow_rounded,
-                      prominent: true,
-                      expand: true,
-                      onTap: onPlay,
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(
+                          app != null
+                              ? Icons.play_circle_fill_rounded
+                              : (gameLine != null ? Icons.history_rounded : Icons.lan_rounded),
+                          size: 15,
+                          color: G.secondary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            app != null
+                                ? 'En cours · $app'
+                                : (gameLine != null
+                                      ? 'Dernier jeu · $gameLine'
+                                      : (console.host.isEmpty ? 'Via PlayStation Network' : console.host)),
+                            style: G.callout,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  if ((d == null && console.host.isNotEmpty) || (d?.isStandby ?? false)) ...[
-                    const SizedBox(width: 10),
-                    GlassIconButton(
-                      icon: Icons.power_settings_new_rounded,
-                      size: 52,
-                      tooltip: 'Réveiller',
-                      onTap: onWake,
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: GlassButton(
+                            label: 'Jouer',
+                            icon: Icons.play_arrow_rounded,
+                            prominent: true,
+                            expand: true,
+                            onTap: onPlay,
+                          ),
+                        ),
+                        if ((d == null && console.host.isNotEmpty) || (d?.isStandby ?? false)) ...[
+                          const SizedBox(width: 10),
+                          GlassIconButton(
+                            icon: Icons.power_settings_new_rounded,
+                            size: 52,
+                            tooltip: 'Réveiller',
+                            onTap: onWake,
+                          ),
+                        ],
+                      ],
                     ),
                   ],
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ],
       ),

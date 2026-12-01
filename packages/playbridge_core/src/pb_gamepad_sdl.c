@@ -30,6 +30,19 @@ static PBPad g_pads[MAX_PADS];
 static volatile uint32_t g_rumble = 0; // left << 8 | right
 static volatile bool g_rumble_dirty = false;
 
+static void emit_gamepad(bool connected, SDL_JoystickID id, const char *name)
+{
+	PBJson j;
+	pbj_init(&j);
+	pbj_begin_obj(&j);
+	pbj_str(&j, "type", "gamepad");
+	pbj_bool(&j, "connected", connected);
+	pbj_int(&j, "id", id);
+	pbj_str(&j, "name", name ? name : "Manette");
+	pbj_end_obj(&j);
+	pb_emit(PB_EVENT_SESSION, pbj_finish(&j));
+}
+
 static void pad_open(int device_index)
 {
 	if(!SDL_IsGameController(device_index))
@@ -52,7 +65,7 @@ static void pad_open(int device_index)
 			SDL_GameControllerSetSensorEnabled(pad, SDL_SENSOR_ACCEL, SDL_TRUE);
 #endif
 		CHIAKI_LOGI(&pb_log, "Controller connected: %s", SDL_GameControllerName(pad));
-		pb_emit_session("{\"type\":\"gamepad\",\"connected\":true}");
+		emit_gamepad(true, g_pads[i].id, SDL_GameControllerName(pad));
 		return;
 	}
 }
@@ -64,9 +77,9 @@ static void pad_close(SDL_JoystickID id)
 		if(g_pads[i].pad && g_pads[i].id == id)
 		{
 			CHIAKI_LOGI(&pb_log, "Controller disconnected: %s", SDL_GameControllerName(g_pads[i].pad));
+			emit_gamepad(false, id, SDL_GameControllerName(g_pads[i].pad));
 			SDL_GameControllerClose(g_pads[i].pad);
 			memset(&g_pads[i], 0, sizeof(g_pads[i]));
-			pb_emit_session("{\"type\":\"gamepad\",\"connected\":false}");
 		}
 	}
 }

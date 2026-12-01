@@ -74,7 +74,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       children: [
         GlassSection(
           header: 'Vidéo',
-          footer: '1080p nécessite une PS5 ou une PS4 Pro. H.265 offre une meilleure image à débit égal (PS5).',
+          footer:
+              'La console diffuse au maximum en 1080p (limite de Sony) : la super résolution l\'adapte ensuite à votre écran. '
+              '1080p nécessite une PS5 ou une PS4 Pro. H.265 offre une meilleure image à débit égal (PS5).',
           children: [
             _segmentRow<Resolution>('Résolution', s.resolution, Resolution.values, (r) => r.label, (r) {
               _update(() {
@@ -121,6 +123,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               (c) => c == VideoCodec.h264 ? 'H.264' : 'H.265 (HEVC)',
               (c) => _update(() => s.codec = c),
             ),
+            _segmentRow<int>(
+              'Super résolution',
+              s.superRes,
+              const [0, 1, 2, 3],
+              (v) => AppSettings.superResLabels[v],
+              (v) => _update(() => s.superRes = v),
+              subtitle:
+                  'Affine l\'image en temps réel à la résolution de votre écran (1440p, 4K). '
+                  'Sans latence ajoutée.',
+            ),
             GlassRow(
               icon: Icons.memory_rounded,
               iconColor: G.green,
@@ -165,11 +177,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ),
+        ListenableBuilder(
+          listenable: state,
+          builder: (context, _) => GlassSection(
+            header: 'Manettes',
+            footer:
+                'DualSense, DualShock 4, Xbox, Switch Pro, Backbone, Kishi… en USB ou Bluetooth. '
+                'La manette tactile se masque automatiquement quand une manette est connectée.',
+            children: [
+              if (state.gamepads.isEmpty)
+                const GlassRow(
+                  icon: Icons.gamepad_outlined,
+                  iconColor: G.grey,
+                  title: 'Aucune manette détectée',
+                  subtitle: 'Branchez-la en USB ou appairez-la en Bluetooth',
+                )
+              else
+                for (final name in state.gamepads.values)
+                  GlassRow(
+                    icon: Icons.sports_esports_rounded,
+                    iconColor: G.green,
+                    title: name,
+                    trailing: const StatusPill(label: 'Connectée', color: G.green),
+                  ),
+            ],
+          ),
+        ),
         GlassSection(
           header: 'Commandes',
           footer: state.isMobile
               ? null
-              : 'Clavier : ZQSD stick gauche · flèches croix · Entrée ✕ · Retour arrière ○ · R □ · F △ · '
+              : 'Clavier : ZQSD stick gauche · flèches croix directionnelle · Entrée Croix · Retour arrière Rond · R Carré · F Triangle · '
                     'A L1 · E R1 · 1 L2 · 3 R2 · IJKL stick droit · Tab OPTIONS · Origine PS · Échap menu · F11 plein écran.',
           children: [
             _segmentRow<bool?>(
@@ -190,7 +228,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             GlassRow(
               icon: Icons.swap_horiz_rounded,
               iconColor: const Color(0xFFFF375F),
-              title: 'Inverser ✕ et ○',
+              title: 'Inverser Croix et Rond',
               subtitle: 'Manettes de type Nintendo',
               trailing: GlassSwitch(value: s.swapConfirm, onChanged: (v) => _update(() => s.swapConfirm = v)),
             ),

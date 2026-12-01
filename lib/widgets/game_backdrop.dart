@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../services/app_state.dart';
+
+/// Network image that fades in, and simply shows nothing on error.
+class GameImage extends StatelessWidget {
+  const GameImage({super.key, required this.url, this.blur = 0, this.opacity = 1, this.alignment = Alignment.center});
+
+  final String url;
+  final double blur;
+  final double opacity;
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget img = Image.network(
+      url,
+      fit: BoxFit.cover,
+      alignment: alignment,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.medium,
+      frameBuilder: (context, child, frame, sync) => AnimatedOpacity(
+        opacity: (sync || frame != null) ? opacity : 0,
+        duration: const Duration(milliseconds: 700),
+        curve: Curves.easeOut,
+        child: child,
+      ),
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+    if (blur > 0) {
+      img = ImageFiltered(
+        imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: img,
+      );
+    }
+    return img;
+  }
+}
+
+/// Full-screen blurred artwork of the most recent game, behind the glass
+/// (like a console's home screen).
+class HeroBackdrop extends StatelessWidget {
+  const HeroBackdrop({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppState.instance;
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) {
+        final url = state.heroGame?.bestImage;
+        return IgnorePointer(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 900),
+            child: url == null
+                ? const SizedBox.expand(key: ValueKey('none'))
+                : Stack(
+                    key: ValueKey(url),
+                    fit: StackFit.expand,
+                    children: [
+                      Transform.scale(scale: 1.15, child: GameImage(url: url, blur: 36, opacity: 0.55)),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x66000000), Color(0x22000000), Color(0xCC000000)],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        );
+      },
+    );
+  }
+}

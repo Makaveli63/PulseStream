@@ -45,6 +45,7 @@ class AppSettings {
     s.verboseLogs = j['verbose_logs'] as bool? ?? false;
     s.autoWake = j['auto_wake'] as bool? ?? true;
     s.stretch = j['stretch'] as bool? ?? false;
+    s.superRes = j['super_res'] as int? ?? 0;
     return s;
   }
 
@@ -76,6 +77,12 @@ class AppSettings {
   bool autoWake = true;
   bool stretch = false;
 
+  /// Super résolution (adaptive sharpening shader): 0 off, 1 light, 2 balanced, 3 max.
+  int superRes = 0;
+
+  static const superResLabels = ['Désactivée', 'Légère', 'Équilibrée', 'Maximale'];
+  static const superResStrength = [0.0, 0.35, 0.65, 1.0];
+
   int get effectiveBitrate => bitrateKbps > 0 ? bitrateKbps : resolution.defaultBitrate;
 
   Map<String, dynamic> toJson() => {
@@ -98,5 +105,6 @@ class AppSettings {
     'verbose_logs': verboseLogs,
     'auto_wake': autoWake,
     'stretch': stretch,
+    'super_res': superRes,
   };
 }
