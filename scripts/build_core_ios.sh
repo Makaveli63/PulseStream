@@ -20,7 +20,8 @@ cmake -S packages/playbridge_core/src -B "$BUILD" -G Ninja \
   -DPython3_EXECUTABLE="$(command -v python3)" \
   -DPROTOC="$(command -v protoc)" \
   -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER \
-  -DBUILD_SHARED_LIBS=OFF
+  -DBUILD_SHARED_LIBS=OFF \
+  -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 
 cmake --build "$BUILD" --target playbridge_core -j "$(sysctl -n hw.ncpu)"
 
