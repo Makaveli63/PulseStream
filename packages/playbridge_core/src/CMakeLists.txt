@@ -162,6 +162,11 @@ else()
 endif()
 
 if(IOS)
+	# miniaudio uses AVAudioSession on iOS: compile it as Objective-C
+	set_source_files_properties("${PB_SRC_DIR}/pb_audio.c" PROPERTIES COMPILE_OPTIONS "-xobjective-c")
+endif()
+
+if(IOS)
 	# iOS apps link native code statically; the plugin force-loads it so that
 	# dart:ffi finds the symbols in the process (DynamicLibrary.process()).
 	add_library(playbridge_core STATIC ${PB_SOURCES})
@@ -179,7 +184,8 @@ target_link_libraries(playbridge_core PRIVATE chiaki-lib ${PB_OPUS_TARGET})
 if(IOS)
 	target_link_libraries(playbridge_core PRIVATE
 		"-framework VideoToolbox" "-framework CoreMedia" "-framework CoreVideo"
-		"-framework AudioToolbox" "-framework AVFoundation" "-framework CoreFoundation")
+		"-framework AudioToolbox" "-framework AVFoundation" "-framework CoreFoundation"
+		"-framework Foundation")
 elseif(ANDROID)
 	find_library(PB_LIB_LOG log)
 	find_library(PB_LIB_MEDIANDK mediandk)
