@@ -37,6 +37,14 @@ JNIEXPORT void JNICALL JNI_FN(setMotion)(JNIEnv *env, jclass clazz, jfloat gx, j
 	pb_input_motion(gx, gy, gz, ax, ay, az);
 }
 
+JNIEXPORT void JNICALL JNI_FN(setPhoneMotion)(JNIEnv *env, jclass clazz, jfloat gx, jfloat gy, jfloat gz,
+		jfloat ax, jfloat ay, jfloat az)
+{
+	(void)env;
+	(void)clazz;
+	pb_input_phone_motion(gx, gy, gz, ax, ay, az);
+}
+
 /* No SDL on Android: rumble is forwarded to Dart (session event) and
  * played with the Vibrator / InputDevice vibrator from Kotlin. */
 void pb_gamepad_init(void) {}

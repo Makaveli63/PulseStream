@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -126,6 +127,7 @@ class _StreamScreenState extends State<StreamScreen> {
 
   @override
   void dispose() {
+    _applyGyro(false);
     _padSub?.cancel();
     _sub?.cancel();
     _statsTimer?.cancel();
@@ -192,8 +194,14 @@ class _StreamScreenState extends State<StreamScreen> {
       }
       // Mobile data (4G/5G): cap resolution/bitrate like Asobi away from home.
       final onMobile = s.mobileProfile && await core.isMobileData();
-      final res = onMobile && s.resolution.height > 720 ? Resolution.p720 : s.resolution;
-      final bitrate = onMobile ? s.mobileBitrateKbps : s.bitrateKbps;
+      var res = onMobile && s.resolution.height > 720 ? Resolution.p720 : s.resolution;
+      var bitrate = onMobile ? s.mobileBitrateKbps : s.bitrateKbps;
+      final cap = _resCap;
+      if (cap != null && cap.height < res.height) {
+        res = cap; // lowered by the automatic quality
+        bitrate = onMobile ? math.min(bitrate, cap.defaultBitrate) : 0;
+      }
+      _currentRes = res;
       _onMobileData = onMobile;
       if (!mounted) return;
       _textureId = await core.createVideoTexture(res.width, res.height);
@@ -308,7 +316,8 @@ class _StreamScreenState extends State<StreamScreen> {
     if (!mounted) return;
     switch (e.type) {
       case 'connected':
-        _sessionStart = DateTime.now();
+        _sessionStart ??= DateTime.now();
+        _applyGyro(true);
         setState(() => _phase = _Phase.streaming);
         _statsTimer?.cancel();
         _statsTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -317,6 +326,7 @@ class _StreamScreenState extends State<StreamScreen> {
           final lost = s.framesLost - _stats.framesLost;
           _recentLoss = (_recentLoss * 0.6) + (lost > 0 ? lost : 0);
           setState(() => _stats = s);
+          _checkAutoQuality();
         });
         _focus.requestFocus();
       case 'login_pin':
@@ -471,6 +481,78 @@ class _StreamScreenState extends State<StreamScreen> {
   }
 
   bool _micOn = false;
+  bool _editingTouch = false;
+
+  // automatic quality
+  Resolution? _resCap;
+  Resolution? _currentRes;
+  int _poorSeconds = 0;
+  int _downgrades = 0;
+
+  void _checkAutoQuality() {
+    if (!state.settings.autoQuality || _phase != _Phase.streaming) return;
+    _poorSeconds = _quality == 2 ? _poorSeconds + 1 : math.max(0, _poorSeconds - 2);
+    final cur = _currentRes;
+    if (_poorSeconds < 8 || cur == null || cur.index == 0 || _downgrades >= 2) return;
+    _poorSeconds = 0;
+    _downgrades++;
+    final lower = Resolution.values[cur.index - 1];
+    _resCap = lower;
+    showGlassToast(context, 'Connexion faible : passage en ${lower.label}', icon: Icons.network_check_rounded);
+    _restartSession();
+  }
+
+  Future<void> _restartSession() async {
+    _sub?.cancel(); // the "quit" of the old session must not close the screen
+    _statsTimer?.cancel();
+    if (_sessionRunning) core.stopSession();
+    _sessionRunning = false;
+    _recentLoss = 0;
+    await _start();
+  }
+
+  Future<void> _applyGyro(bool on) async {
+    if (!state.isMobile) return;
+    final s = state.settings;
+    await core.setGyro(on ? s.gyroMode : 0, s.gyroSensitivity);
+  }
+
+  Future<void> _screenshot() async {
+    await Future<void>.delayed(const Duration(milliseconds: 350)); // menu gone
+    String? where;
+    if (state.isMobile) {
+      where = await core.mobileScreenshot();
+    } else {
+      where = await _desktopScreenshot();
+    }
+    if (!mounted) return;
+    HapticFeedback.mediumImpact();
+    showGlassToast(
+      context,
+      where == null ? 'Capture impossible' : 'Capture enregistrée · $where',
+      icon: where == null ? Icons.error_outline_rounded : Icons.photo_camera_rounded,
+    );
+  }
+
+  Future<String?> _desktopScreenshot() async {
+    final f = core.latestFrame();
+    if (f == null) return null;
+    final done = Completer<ui.Image>();
+    ui.decodeImageFromPixels(f.rgba, f.width, f.height, ui.PixelFormat.rgba8888, done.complete);
+    final img = await done.future;
+    final png = await img.toByteData(format: ui.ImageByteFormat.png);
+    img.dispose();
+    if (png == null) return null;
+    final home = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '.';
+    final dir = Directory('$home${Platform.pathSeparator}Pictures${Platform.pathSeparator}PulseStream');
+    await dir.create(recursive: true);
+    final t = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final name = 'PulseStream_${t.year}${two(t.month)}${two(t.day)}_${two(t.hour)}${two(t.minute)}${two(t.second)}.png';
+    final file = File('${dir.path}${Platform.pathSeparator}$name');
+    await file.writeAsBytes(png.buffer.asUint8List());
+    return file.path;
+  }
   DateTime? _sessionStart;
   double _recentLoss = 0; // decaying count of lost frames
 
@@ -539,6 +621,7 @@ class _StreamScreenState extends State<StreamScreen> {
                       onTap: () => close(core.goHome),
                     ),
                     _QuickAction(icon: Icons.keyboard_rounded, label: 'Texte', onTap: () => close(_openKeyboard)),
+                    _QuickAction(icon: Icons.photo_camera_rounded, label: 'Capture', onTap: () => close(_screenshot)),
                     _QuickAction(
                       icon: Icons.bedtime_rounded,
                       label: 'Mode repos',
@@ -564,6 +647,14 @@ class _StreamScreenState extends State<StreamScreen> {
                       setSheet(() {});
                     },
                   ),
+                ),
+                GlassRow(
+                  icon: Icons.dashboard_customize_rounded,
+                  iconColor: const Color(0xFFFF9F0A),
+                  title: 'Personnaliser la manette',
+                  subtitle: 'Déplacer et redimensionner les boutons',
+                  trailing: const Icon(Icons.chevron_right_rounded, color: G.tertiary),
+                  onTap: () => close(() => setState(() => _editingTouch = true)),
                 ),
                 GlassRow(
                   icon: _micOn ? Icons.mic_rounded : Icons.mic_off_rounded,
@@ -676,7 +767,15 @@ class _StreamScreenState extends State<StreamScreen> {
                   onRetry: _start,
                   onBack: () => Navigator.of(context).pop(),
                 ),
-              if (_phase == _Phase.streaming && _showTouch) TouchControls(opacity: state.settings.touchOpacity),
+              if (_phase == _Phase.streaming && (_showTouch || _editingTouch))
+                TouchControls(
+                  settings: state.settings,
+                  editing: _editingTouch,
+                  onEditDone: () {
+                    setState(() => _editingTouch = false);
+                    state.saveSettings();
+                  },
+                ),
               if (_phase == _Phase.streaming && !_showStats && _quality > 0)
                 Positioned(top: 12, right: 12, child: _QualityBadge(poor: _quality == 2)),
               if (_phase == _Phase.streaming && _showStats)

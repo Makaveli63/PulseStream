@@ -157,8 +157,14 @@ class AppState extends ChangeNotifier {
       core.setVolume(settings.volume);
       core.setRumbleEnabled(settings.rumble);
       core.setSwapConfirm(settings.swapConfirm);
+      _applyRemap();
     }
     notifyListeners();
+  }
+
+  void _applyRemap() {
+    final flags = settings.stickFlags | (settings.comboShortcuts ? PBStick.comboShortcuts : 0);
+    core.setRemap(settings.remap, stickFlags: flags);
   }
 
   // ------------------------------------------------------------- persistence
@@ -175,6 +181,7 @@ class AppState extends ChangeNotifier {
       core.setRumbleEnabled(settings.rumble);
       core.setVerboseLogs(settings.verboseLogs);
       core.setSwapConfirm(settings.swapConfirm);
+      _applyRemap();
     }
     notifyListeners();
   }

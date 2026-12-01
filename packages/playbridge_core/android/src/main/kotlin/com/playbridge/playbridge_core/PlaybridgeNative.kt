@@ -15,5 +15,8 @@ object PlaybridgeNative {
         buttons: Int, l2: Int, r2: Int, lx: Int, ly: Int, rx: Int, ry: Int,
     )
 
+    /** Phone sensors in screen axes (rad/s, g), for gyro aiming / motion. */
+    @JvmStatic external fun setPhoneMotion(gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float)
+
     @JvmStatic external fun setMotion(gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float)
 }

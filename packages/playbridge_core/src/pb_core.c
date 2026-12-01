@@ -14,6 +14,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -532,6 +533,18 @@ static ChiakiControllerState g_sources[PB_INPUT_SOURCE_COUNT];
 static ChiakiControllerState g_touch_motion; // touchpad + motion (shared by all sources)
 static bool g_rumble_enabled = true;
 
+/* Remapping: target of each source button (0..15 = button bit, 16 = L2,
+ * 17 = R2, -1 = disabled). Identity by default. */
+#define PB_REMAP_COUNT 18
+static int8_t g_remap[PB_REMAP_COUNT];
+static bool g_remap_identity = true;
+static uint32_t g_stick_flags = 0; // PB_STICK_*
+
+/* Phone gyroscope aiming (added to the right stick) */
+static int32_t g_aim_mode = 0; // 0 off, 1 aim always, 2 aim while L2 held, 3 DualSense motion
+static float g_aim_sens = 1.0f;
+static float g_aim_x = 0, g_aim_y = 0; // rad/s, screen axes
+
 static ChiakiSession g_session;
 static bool g_session_active = false;
 static volatile bool g_session_connected = false;
@@ -544,6 +557,8 @@ static void input_init_once(void)
 	for(int i = 0; i < PB_INPUT_SOURCE_COUNT; i++)
 		chiaki_controller_state_set_idle(&g_sources[i]);
 	chiaki_controller_state_set_idle(&g_touch_motion);
+	for(int i = 0; i < PB_REMAP_COUNT; i++)
+		g_remap[i] = (int8_t)i;
 	g_input_mutex_init = true;
 }
 
@@ -579,6 +594,68 @@ static void input_push_locked(void)
 	combo_down = combo_now;
 	if(combo_now)
 		merged.buttons &= ~combo;
+
+	// Controllers without a PS button (Backbone, Kishi…): SHARE + OPTIONS = PS
+	const uint32_t ps_combo = CHIAKI_CONTROLLER_BUTTON_SHARE | CHIAKI_CONTROLLER_BUTTON_OPTIONS;
+	if((g_stick_flags & PB_COMBO_SHORTCUTS) && (merged.buttons & ps_combo) == ps_combo)
+		merged.buttons = (merged.buttons & ~ps_combo) | CHIAKI_CONTROLLER_BUTTON_PS;
+
+	if(!g_remap_identity)
+	{
+		uint32_t out = 0;
+		uint8_t l2 = 0, r2 = 0;
+		for(int i = 0; i < 16; i++)
+		{
+			if(!(merged.buttons & (1u << i)))
+				continue;
+			int t = g_remap[i];
+			if(t < 0) continue;
+			if(t < 16) out |= 1u << t;
+			else if(t == 16) l2 = 255;
+			else r2 = 255;
+		}
+		uint8_t trig[2] = { merged.l2_state, merged.r2_state };
+		for(int k = 0; k < 2; k++)
+		{
+			int t = g_remap[16 + k];
+			if(t < 0 || !trig[k]) continue;
+			if(t == 16) l2 = trig[k] > l2 ? trig[k] : l2;
+			else if(t == 17) r2 = trig[k] > r2 ? trig[k] : r2;
+			else if(trig[k] > 100) out |= 1u << t;
+		}
+		merged.buttons = out;
+		merged.l2_state = l2;
+		merged.r2_state = r2;
+	}
+	merged.buttons &= ~(uint32_t)(CHIAKI_CONTROLLER_ANALOG_BUTTON_L2 | CHIAKI_CONTROLLER_ANALOG_BUTTON_R2);
+	if(merged.l2_state) merged.buttons |= CHIAKI_CONTROLLER_ANALOG_BUTTON_L2;
+	if(merged.r2_state) merged.buttons |= CHIAKI_CONTROLLER_ANALOG_BUTTON_R2;
+
+	if(g_stick_flags)
+	{
+		if(g_stick_flags & PB_STICK_SWAP)
+		{
+			int16_t x = merged.left_x, y = merged.left_y;
+			merged.left_x = merged.right_x; merged.left_y = merged.right_y;
+			merged.right_x = x; merged.right_y = y;
+		}
+		if(g_stick_flags & PB_STICK_INVERT_LEFT_Y) merged.left_y = (int16_t)(merged.left_y == -32768 ? 32767 : -merged.left_y);
+		if(g_stick_flags & PB_STICK_INVERT_RIGHT_Y) merged.right_y = (int16_t)(merged.right_y == -32768 ? 32767 : -merged.right_y);
+		if(g_stick_flags & PB_STICK_INVERT_RIGHT_X) merged.right_x = (int16_t)(merged.right_x == -32768 ? 32767 : -merged.right_x);
+	}
+
+	if((g_aim_mode == 1 || (g_aim_mode == 2 && merged.l2_state > 30)))
+	{
+		const float dead = 0.03f; // rad/s, hides sensor noise
+		float ax = fabsf(g_aim_x) < dead ? 0 : g_aim_x;
+		float ay = fabsf(g_aim_y) < dead ? 0 : g_aim_y;
+		// ~2 rad/s turn = full stick at sensitivity 1
+		float k = 16000.0f * g_aim_sens;
+		float rx = merged.right_x + ax * k;
+		float ry = merged.right_y + ay * k;
+		merged.right_x = (int16_t)(rx > 32767 ? 32767 : (rx < -32768 ? -32768 : rx));
+		merged.right_y = (int16_t)(ry > 32767 ? 32767 : (ry < -32768 ? -32768 : ry));
+	}
 
 	if(g_session_active && g_session_connected)
 		chiaki_session_set_controller_state(&g_session, &merged);
@@ -643,6 +720,59 @@ PB_API void pb_input_motion(float gyro_x, float gyro_y, float gyro_z, float acce
 }
 
 PB_API void pb_input_set_rumble_enabled(int32_t enabled) { g_rumble_enabled = enabled != 0; }
+
+PB_API void pb_input_set_remap(const int8_t *map, int32_t count, uint32_t stick_flags)
+{
+	input_init_once();
+	chiaki_mutex_lock(&g_input_mutex);
+	g_remap_identity = true;
+	for(int i = 0; i < PB_REMAP_COUNT; i++)
+	{
+		int8_t t = (map && i < count) ? map[i] : (int8_t)i;
+		if(t < -1 || t >= PB_REMAP_COUNT) t = (int8_t)i;
+		g_remap[i] = t;
+		if(t != i) g_remap_identity = false;
+	}
+	g_stick_flags = stick_flags;
+	input_push_locked();
+	chiaki_mutex_unlock(&g_input_mutex);
+}
+
+PB_API void pb_input_set_aim(int32_t mode, float sensitivity)
+{
+	input_init_once();
+	chiaki_mutex_lock(&g_input_mutex);
+	g_aim_mode = mode;
+	g_aim_sens = sensitivity < 0.1f ? 0.1f : (sensitivity > 4.0f ? 4.0f : sensitivity);
+	g_aim_x = g_aim_y = 0;
+	input_push_locked();
+	chiaki_mutex_unlock(&g_input_mutex);
+}
+
+PB_API void pb_input_phone_motion(float gx, float gy, float gz, float ax, float ay, float az)
+{
+	if(!g_aim_mode)
+		return;
+	input_init_once();
+	chiaki_mutex_lock(&g_input_mutex);
+	if(g_aim_mode == 3)
+	{
+		// phone held in front of you ~ DualSense held normally (same axes)
+		g_touch_motion.gyro_x = gx;
+		g_touch_motion.gyro_y = gy;
+		g_touch_motion.gyro_z = gz;
+		g_touch_motion.accel_x = ax;
+		g_touch_motion.accel_y = ay;
+		g_touch_motion.accel_z = az;
+	}
+	else
+	{
+		g_aim_x = -gy; // turning right = negative rotation around the up axis
+		g_aim_y = -gx; // tilting up = positive rotation around the right axis; stick up is negative
+	}
+	input_push_locked();
+	chiaki_mutex_unlock(&g_input_mutex);
+}
 
 /* ========================================================================== */
 /* Session                                                                    */

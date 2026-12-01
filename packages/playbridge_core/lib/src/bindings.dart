@@ -37,6 +37,15 @@ abstract final class PBButtons {
   static const r2 = 1 << 17;
 }
 
+/// Flags for [PulseStreamCore.setRemap].
+abstract final class PBStick {
+  static const swap = 1 << 0;
+  static const invertLeftY = 1 << 1;
+  static const invertRightY = 1 << 2;
+  static const invertRightX = 1 << 3;
+  static const comboShortcuts = 1 << 4;
+}
+
 abstract final class PBInputSource {
   static const touchUi = 0;
   static const keyboard = 1;
@@ -147,6 +156,16 @@ class PBBindings {
         'pb_input_touch');
     inputMotion = _lib.lookupFunction<Void Function(Float, Float, Float, Float, Float, Float),
         void Function(double, double, double, double, double, double)>('pb_input_motion');
+    inputSetRemap = _lib.lookupFunction<Void Function(Pointer<Int8>, Int32, Uint32), void Function(Pointer<Int8>, int, int)>(
+      'pb_input_set_remap',
+    );
+    inputSetAim = _lib.lookupFunction<Void Function(Int32, Float), void Function(int, double)>('pb_input_set_aim');
+    videoAcquireFrame = _lib
+        .lookupFunction<
+          Int32 Function(Pointer<Pointer<Uint8>>, Pointer<Int32>, Pointer<Int32>),
+          int Function(Pointer<Pointer<Uint8>>, Pointer<Int32>, Pointer<Int32>)
+        >('pb_video_acquire_frame');
+    videoReleaseFrame = _lib.lookupFunction<Void Function(), void Function()>('pb_video_release_frame');
     inputSetRumbleEnabled =
         _lib.lookupFunction<Void Function(Int32), void Function(int)>('pb_input_set_rumble_enabled');
 
@@ -188,6 +207,10 @@ class PBBindings {
   late final int Function(int, int, int, int) inputTouch;
   late final void Function(double, double, double, double, double, double) inputMotion;
   late final void Function(int) inputSetRumbleEnabled;
+  late final void Function(Pointer<Int8>, int, int) inputSetRemap;
+  late final void Function(int, double) inputSetAim;
+  late final int Function(Pointer<Pointer<Uint8>>, Pointer<Int32>, Pointer<Int32>) videoAcquireFrame;
+  late final void Function() videoReleaseFrame;
 
   late final void Function(double) audioSetVolume;
   late final void Function(int) audioSetMuted;

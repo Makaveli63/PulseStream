@@ -9,6 +9,9 @@
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreHaptics/CoreHaptics.h>
+#import <CoreImage/CoreImage.h>
+#import <CoreMotion/CoreMotion.h>
+#import <Photos/Photos.h>
 #import <CoreVideo/CoreVideo.h>
 #import <GameController/GameController.h>
 #import <SystemConfiguration/SystemConfiguration.h>
@@ -45,6 +48,7 @@ enum {
 @property(nonatomic) int64_t textureId;
 @property(nonatomic) BOOL capture;
 @property(nonatomic) BOOL swapConfirm;
+@property(nonatomic, strong) CMMotionManager *motion;
 @property(nonatomic, strong) NSMutableDictionary<NSValue *, CHHapticEngine *> *engines API_AVAILABLE(ios(14.0));
 @end
 
@@ -107,6 +111,11 @@ static void PBOnFrame(void *user) {
     result(nil);
   } else if ([m isEqualToString:@"networkInfo"]) {
     result([self networkInfo]);
+  } else if ([m isEqualToString:@"setGyroSensor"]) {
+    [self setGyro:[call.arguments boolValue]];
+    result(nil);
+  } else if ([m isEqualToString:@"screenshot"]) {
+    [self screenshot:result];
   } else if ([m isEqualToString:@"requestMicrophone"]) {
     [[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL granted) {
       dispatch_async(dispatch_get_main_queue(), ^{ result(@(granted)); });
@@ -223,6 +232,83 @@ static int16_t PBAxis(float v) {
     CHHapticPattern *pattern = [[CHHapticPattern alloc] initWithEvents:@[ ev ] parameters:@[] error:nil];
     id<CHHapticPatternPlayer> player = [engine createPlayerWithPattern:pattern error:nil];
     [player startAtTime:CHHapticTimeImmediate error:nil];
+  }
+}
+
+// ------------------------------------------------------------ gyro aiming
+
+- (void)setGyro:(BOOL)on {
+  if (!self.motion) self.motion = [[CMMotionManager alloc] init];
+  [self.motion stopDeviceMotionUpdates];
+  if (!on || !self.motion.deviceMotionAvailable) return;
+  self.motion.deviceMotionUpdateInterval = 1.0 / 120.0;
+  [self.motion startDeviceMotionUpdatesToQueue:[NSOperationQueue mainQueue]
+                                   withHandler:^(CMDeviceMotion *m, NSError *error) {
+    if (!m) return;
+    UIInterfaceOrientation o = UIInterfaceOrientationLandscapeRight;
+    if (@available(iOS 13.0, *)) {
+      for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+        if ([scene isKindOfClass:[UIWindowScene class]]) {
+          o = ((UIWindowScene *)scene).interfaceOrientation;
+          break;
+        }
+      }
+    }
+    // CoreMotion gravity points to the ground: negate to get the reaction
+    double g[3] = {m.rotationRate.x, m.rotationRate.y, m.rotationRate.z};
+    double a[3] = {-(m.gravity.x + m.userAcceleration.x), -(m.gravity.y + m.userAcceleration.y),
+                   -(m.gravity.z + m.userAcceleration.z)};
+    double gs[3], as[3];
+    // device axes -> screen axes (landscape right = top of the phone on the left)
+    switch (o) {
+      case UIInterfaceOrientationLandscapeRight:
+        gs[0] = -g[1]; gs[1] = g[0]; as[0] = -a[1]; as[1] = a[0]; break;
+      case UIInterfaceOrientationLandscapeLeft:
+        gs[0] = g[1]; gs[1] = -g[0]; as[0] = a[1]; as[1] = -a[0]; break;
+      case UIInterfaceOrientationPortraitUpsideDown:
+        gs[0] = -g[0]; gs[1] = -g[1]; as[0] = -a[0]; as[1] = -a[1]; break;
+      default:
+        gs[0] = g[0]; gs[1] = g[1]; as[0] = a[0]; as[1] = a[1]; break;
+    }
+    gs[2] = g[2];
+    as[2] = a[2];
+    pb_input_phone_motion((float)gs[0], (float)gs[1], (float)gs[2], (float)as[0], (float)as[1], (float)as[2]);
+  }];
+}
+
+// ------------------------------------------------------------- screenshot
+
+- (void)screenshot:(FlutterResult)result {
+  CVPixelBufferRef pb = (CVPixelBufferRef)pb_video_copy_pixel_buffer();
+  if (!pb) {
+    result(nil);
+    return;
+  }
+  CIImage *ci = [CIImage imageWithCVPixelBuffer:pb];
+  CIContext *ctx = [CIContext contextWithOptions:nil];
+  CGImageRef cg = [ctx createCGImage:ci fromRect:ci.extent];
+  CVPixelBufferRelease(pb);
+  if (!cg) {
+    result(nil);
+    return;
+  }
+  UIImage *image = [UIImage imageWithCGImage:cg];
+  CGImageRelease(cg);
+  void (^save)(void) = ^{
+    [[PHPhotoLibrary sharedPhotoLibrary] performChanges:^{
+      [PHAssetChangeRequest creationRequestForAssetFromImage:image];
+    } completionHandler:^(BOOL success, NSError *error) {
+      dispatch_async(dispatch_get_main_queue(), ^{ result(success ? @"Photos" : nil); });
+    }];
+  };
+  if (@available(iOS 14.0, *)) {
+    [PHPhotoLibrary requestAuthorizationForAccessLevel:PHAccessLevelAddOnly
+                                               handler:^(PHAuthorizationStatus status) {
+      if (status == PHAuthorizationStatusAuthorized || status == PHAuthorizationStatusLimited) save();
+      else dispatch_async(dispatch_get_main_queue(), ^{ result(nil); });
+    }];
+  } else {
+    save();
   }
 }
 

@@ -169,6 +169,23 @@ PB_API int32_t pb_input_touch(int32_t action, int32_t touch_id, uint16_t x, uint
 PB_API void pb_input_motion(float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z);
 PB_API void pb_input_set_rumble_enabled(int32_t enabled);
 
+#define PB_STICK_SWAP          (1 << 0)
+#define PB_STICK_INVERT_LEFT_Y (1 << 1)
+#define PB_STICK_INVERT_RIGHT_Y (1 << 2)
+#define PB_STICK_INVERT_RIGHT_X (1 << 3)
+#define PB_COMBO_SHORTCUTS     (1 << 4) /* SHARE + OPTIONS = PS button */
+/** Button remapping applied to every input source. map[i] = target of
+ *  source button i (0..15 = ChiakiControllerButton bit index, 16 = L2,
+ *  17 = R2, -1 = disabled); NULL resets. */
+PB_API void pb_input_set_remap(const int8_t *map, int32_t count, uint32_t stick_flags);
+/** Phone gyroscope: 0 = off, 1 = aim (right stick), 2 = aim while L2 is
+ *  held, 3 = forwarded as DualSense motion (gyro games). */
+PB_API void pb_input_set_aim(int32_t mode, float sensitivity);
+/** Phone sensors in screen axes (x right, y up, z towards the player):
+ *  rotation rates in rad/s, acceleration in g (gravity reaction, +y when
+ *  upright). Used for gyro aiming (right stick) or as DualSense motion. */
+PB_API void pb_input_phone_motion(float gx, float gy, float gz, float ax, float ay, float az);
+
 /* ---------------------------------------------------------------------- */
 /* Audio                                                                   */
 /* ---------------------------------------------------------------------- */

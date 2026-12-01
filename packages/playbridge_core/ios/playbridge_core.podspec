@@ -13,7 +13,8 @@ Pod::Spec.new do |s|
   s.dependency 'Flutter'
   s.platform = :ios, '15.0'
   s.frameworks = 'VideoToolbox', 'CoreMedia', 'CoreVideo', 'AudioToolbox', 'AVFoundation',
-                 'GameController', 'CoreHaptics', 'SystemConfiguration', 'Security', 'UIKit'
+                 'GameController', 'CoreHaptics', 'SystemConfiguration', 'Security', 'UIKit',
+                 'CoreMotion', 'CoreImage', 'Photos'
   s.libraries = 'z', 'resolv', 'c++'
 
   # Static native core built by scripts/build_core_ios.sh (libchiaki, OpenSSL,

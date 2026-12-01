@@ -7,6 +7,7 @@ import '../services/app_state.dart';
 import '../ui/glass.dart';
 import '../util/bytes.dart';
 import '../widgets/psn_account_card.dart';
+import 'remap_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -176,6 +177,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               trailing: GlassSwitch(value: s.stretch, onChanged: (v) => _update(() => s.stretch = v)),
             ),
             GlassRow(
+              icon: Icons.auto_graph_rounded,
+              iconColor: G.green,
+              title: 'Qualité automatique',
+              subtitle: 'Baisse la résolution si la connexion reste faible',
+              trailing: GlassSwitch(value: s.autoQuality, onChanged: (v) => _update(() => s.autoQuality = v)),
+            ),
+            GlassRow(
               icon: Icons.insights_rounded,
               iconColor: const Color(0xFF64D2FF),
               title: 'Statistiques en jeu',
@@ -245,8 +253,81 @@ class _SettingsScreenState extends State<SettingsScreen> {
               (v) => v == null ? 'Auto' : (v ? 'Toujours' : 'Jamais'),
               (v) => _update(() => s.touchControls = v),
             ),
+            _segmentRow<int>(
+              'Style',
+              s.touchStyle,
+              const [0, 1, 2],
+              (v) => AppSettings.touchStyleLabels[v],
+              (v) => _update(() => s.touchStyle = v),
+            ),
             GlassRow(title: 'Opacité de la manette tactile', trailing: _value('${(s.touchOpacity * 100).round()} %')),
             GlassSlider(min: 0.15, max: 1, value: s.touchOpacity, onChanged: (v) => _update(() => s.touchOpacity = v)),
+            GlassRow(title: 'Taille des boutons', trailing: _value('${(s.touchScale * 100).round()} %')),
+            GlassSlider(
+              min: 0.7,
+              max: 1.4,
+              divisions: 14,
+              value: s.touchScale,
+              onChanged: (v) => _update(() => s.touchScale = v),
+            ),
+            GlassRow(
+              icon: Icons.touch_app_rounded,
+              iconColor: G.orange,
+              title: 'Toucher pour masquer',
+              subtitle: 'Un toucher dans le vide masque ou affiche la manette',
+              trailing: GlassSwitch(value: s.touchTapToggle, onChanged: (v) => _update(() => s.touchTapToggle = v)),
+            ),
+            GlassRow(
+              icon: Icons.vibration_rounded,
+              iconColor: const Color(0xFF64D2FF),
+              title: 'Retour haptique des boutons',
+              trailing: GlassSwitch(value: s.touchHaptics, onChanged: (v) => _update(() => s.touchHaptics = v)),
+            ),
+            if (s.touchLayout.isNotEmpty)
+              GlassRow(
+                icon: Icons.restart_alt_rounded,
+                iconColor: G.red,
+                title: 'Disposition personnalisée',
+                subtitle: 'Modifiable en jeu (menu › Personnaliser la manette)',
+                trailing: GlassButton(label: 'Réinitialiser', onTap: () => _update(() => s.touchLayout.clear())),
+              ),
+            if (state.isMobile) ...[
+              _segmentRow<int>(
+                'Gyroscope du téléphone',
+                s.gyroMode,
+                const [0, 1, 2, 3],
+                (v) => AppSettings.gyroModeLabels[v],
+                (v) => _update(() => s.gyroMode = v),
+              ),
+              if (s.gyroMode == 1 || s.gyroMode == 2) ...[
+                GlassRow(title: 'Sensibilité de la visée', trailing: _value('${(s.gyroSensitivity * 100).round()} %')),
+                GlassSlider(
+                  min: 0.3,
+                  max: 3,
+                  divisions: 27,
+                  value: s.gyroSensitivity,
+                  onChanged: (v) => _update(() => s.gyroSensitivity = v),
+                ),
+              ],
+            ],
+            GlassRow(
+              icon: Icons.tune_rounded,
+              iconColor: const Color(0xFFFF9F0A),
+              title: 'Remappage des boutons',
+              subtitle: s.remap == null && s.stickFlags == 0 ? 'Disposition d’origine' : 'Personnalisé',
+              trailing: const Icon(Icons.chevron_right_rounded, color: G.tertiary),
+              onTap: () async {
+                await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const RemapScreen()));
+                if (mounted) setState(() {});
+              },
+            ),
+            GlassRow(
+              icon: Icons.keyboard_command_key_rounded,
+              iconColor: G.grey,
+              title: 'SHARE + OPTIONS = bouton PS',
+              subtitle: 'Pour les manettes sans bouton PS (Backbone, Kishi…)',
+              trailing: GlassSwitch(value: s.comboShortcuts, onChanged: (v) => _update(() => s.comboShortcuts = v)),
+            ),
             GlassRow(
               icon: Icons.vibration_rounded,
               iconColor: const Color(0xFFBF5AF2),

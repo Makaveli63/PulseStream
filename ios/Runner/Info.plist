@@ -66,6 +66,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Les captures d'écran de vos parties sont enregistrées dans Photos.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Le micro sert au chat vocal avec vos amis sur la PlayStation.</string>
 	<key>NSLocalNetworkUsageDescription</key>

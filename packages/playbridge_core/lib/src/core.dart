@@ -440,6 +440,51 @@ class PulseStreamCore {
 
   void setRumbleEnabled(bool on) => _b.inputSetRumbleEnabled(on ? 1 : 0);
 
+  /// Button remapping (see [PBRemap]); [map] null = default layout.
+  void setRemap(List<int>? map, {int stickFlags = 0}) {
+    if (map == null) {
+      _b.inputSetRemap(nullptr, 0, stickFlags);
+      return;
+    }
+    final p = calloc<Int8>(map.length);
+    for (var i = 0; i < map.length; i++) {
+      p[i] = map[i];
+    }
+    _b.inputSetRemap(p, map.length, stickFlags);
+    calloc.free(p);
+  }
+
+  /// Phone gyroscope: 0 off, 1 aim, 2 aim while L2 held, 3 DualSense motion.
+  Future<void> setGyro(int mode, double sensitivity) async {
+    _b.inputSetAim(mode, sensitivity);
+    if (Platform.isAndroid || Platform.isIOS) await _channel.invokeMethod('setGyroSensor', mode > 0);
+  }
+
+  /// Desktop: copy of the latest decoded frame (RGBA), or null.
+  ({Uint8List rgba, int width, int height})? latestFrame() {
+    final pp = calloc<Pointer<Uint8>>();
+    final pw = calloc<Int32>();
+    final ph = calloc<Int32>();
+    try {
+      _b.videoAcquireFrame(pp, pw, ph);
+      if (pp.value == nullptr || pw.value <= 0) {
+        _b.videoReleaseFrame();
+        return null;
+      }
+      final w = pw.value, h = ph.value;
+      final copy = Uint8List.fromList(pp.value.asTypedList(w * h * 4));
+      _b.videoReleaseFrame();
+      return (rgba: copy, width: w, height: h);
+    } finally {
+      calloc.free(pp);
+      calloc.free(pw);
+      calloc.free(ph);
+    }
+  }
+
+  /// Mobile: saves a screenshot to the gallery; returns where, or null.
+  Future<String?> mobileScreenshot() => _channel.invokeMethod<String>('screenshot');
+
   // -------------------------------------------------------------------- audio
 
   void setVolume(double v) => _b.audioSetVolume(v);

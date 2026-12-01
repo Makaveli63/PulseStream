@@ -51,6 +51,25 @@ class AppSettings {
     s.mobileBitrateKbps = j['mobile_bitrate'] as int? ?? 8000;
     s.fullEffects = j['full_effects'] as bool? ?? false;
     s.autoResume = j['auto_resume'] as bool? ?? false;
+    s.touchStyle = j['touch_style'] as int? ?? 0;
+    s.touchHaptics = j['touch_haptics'] as bool? ?? true;
+    s.touchTapToggle = j['touch_tap_toggle'] as bool? ?? true;
+    s.touchScale = (j['touch_scale'] as num?)?.toDouble() ?? 1.0;
+    final layout = j['touch_layout'];
+    if (layout is Map) {
+      s.touchLayout = {
+        for (final e in layout.entries)
+          if (e.value is List && (e.value as List).length == 3)
+            e.key as String: [for (final v in e.value as List) (v as num).toDouble()],
+      };
+    }
+    s.gyroMode = j['gyro_mode'] as int? ?? 0;
+    s.gyroSensitivity = (j['gyro_sens'] as num?)?.toDouble() ?? 1.0;
+    final remap = j['remap'];
+    if (remap is List && remap.length == 18) s.remap = [for (final v in remap) v as int];
+    s.stickFlags = j['stick_flags'] as int? ?? 0;
+    s.comboShortcuts = j['combo_shortcuts'] as bool? ?? true;
+    s.autoQuality = j['auto_quality'] as bool? ?? true;
     s.lastConsoleMac = j['last_console'] as String?;
     return s;
   }
@@ -105,6 +124,40 @@ class AppSettings {
   bool autoResume = false;
   String? lastConsoleMac;
 
+  // ---- on-screen controller
+  /// 0 = glass, 1 = honeycomb (hexagons), 2 = transparent (outlines only)
+  int touchStyle = 0;
+  static const touchStyleLabels = ['Verre', 'Nid d’abeille', 'Transparent'];
+  bool touchHaptics = true;
+
+  /// Tap an empty area of the screen to show / hide the controls.
+  bool touchTapToggle = true;
+  double touchScale = 1.0;
+
+  /// Custom layout: element id -> [centre x (0..1), centre y (0..1), scale].
+  Map<String, List<double>> touchLayout = {};
+
+  // ---- phone gyroscope
+  /// 0 off, 1 aim (right stick), 2 aim while L2 is held, 3 DualSense motion
+  int gyroMode = 0;
+  static const gyroModeLabels = ['Désactivé', 'Visée', 'Visée avec L2', 'Gyro manette'];
+  double gyroSensitivity = 1.0;
+
+  // ---- remapping
+  /// Target of each button (index = source, see [remapNames]); null = default.
+  List<int>? remap;
+  static const remapNames = [
+    'Croix', 'Rond', 'Carré', 'Triangle', 'Gauche', 'Droite', 'Haut', 'Bas', 'L1', 'R1', 'L3', 'R3',
+    'Options', 'Share', 'Pavé tactile', 'PS', 'L2', 'R2',
+  ];
+  int stickFlags = 0;
+
+  /// SHARE + OPTIONS together = PS button (controllers without one).
+  bool comboShortcuts = true;
+
+  /// Lowers the resolution by itself when the connection stays poor.
+  bool autoQuality = true;
+
   int get effectiveBitrate => bitrateKbps > 0 ? bitrateKbps : resolution.defaultBitrate;
 
   Map<String, dynamic> toJson() => {
@@ -133,6 +186,17 @@ class AppSettings {
     'mobile_bitrate': mobileBitrateKbps,
     'full_effects': fullEffects,
     'auto_resume': autoResume,
+    'touch_style': touchStyle,
+    'touch_haptics': touchHaptics,
+    'touch_tap_toggle': touchTapToggle,
+    'touch_scale': touchScale,
+    'touch_layout': touchLayout,
+    'gyro_mode': gyroMode,
+    'gyro_sens': gyroSensitivity,
+    'remap': remap,
+    'stick_flags': stickFlags,
+    'combo_shortcuts': comboShortcuts,
+    'auto_quality': autoQuality,
     'last_console': lastConsoleMac,
   };
 }
