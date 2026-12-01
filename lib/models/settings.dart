@@ -46,6 +46,7 @@ class AppSettings {
     s.autoWake = j['auto_wake'] as bool? ?? true;
     s.stretch = j['stretch'] as bool? ?? false;
     s.superRes = j['super_res'] as int? ?? 0;
+    s.fullEffects = j['full_effects'] as bool? ?? false;
     return s;
   }
 
@@ -80,6 +81,9 @@ class AppSettings {
   /// Super résolution (adaptive sharpening shader): 0 off, 1 light, 2 balanced, 3 max.
   int superRes = 0;
 
+  /// Live blur + animated background on phones/tablets (heavy on the GPU).
+  bool fullEffects = false;
+
   static const superResLabels = ['Désactivée', 'Légère', 'Équilibrée', 'Maximale'];
   static const superResStrength = [0.0, 0.35, 0.65, 1.0];
 
@@ -106,5 +110,6 @@ class AppSettings {
     'auto_wake': autoWake,
     'stretch': stretch,
     'super_res': superRes,
+    'full_effects': fullEffects,
   };
 }

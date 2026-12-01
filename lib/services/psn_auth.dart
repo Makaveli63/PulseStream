@@ -51,13 +51,16 @@ abstract final class PsnAuth {
       'psn:clientapp referenceDataService:countryConfig.read '
       'pushNotification:webSocket.desktop.connect sessionManager:remotePlaySession.system.update';
 
-  static Uri loginUrl({String locale = 'fr_FR'}) => Uri.parse(
+  /// [qr]: Sony's "scan with your phone" sign-in page (the one PlayStation
+  /// PC games use), shown first with a "sign in manually" fallback.
+  static Uri loginUrl({String locale = 'fr_FR', bool qr = false}) => Uri.parse(
     'https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize'
     '?service_entity=urn:service-entity:psn&response_type=code&client_id=$_clientId'
     '&redirect_uri=${Uri.encodeQueryComponent(redirectUri)}'
     '&scope=${Uri.encodeQueryComponent(_scope)}'
     '&request_locale=$locale&ui=pr&service_logo=ps&layout_type=popup&smcid=remoteplay'
-    '&prompt=always&PlatformPrivacyWs1=minimal',
+    '&prompt=always&PlatformPrivacyWs1=minimal'
+    '${qr ? '&elements_visibility=showPSSignInPC' : ''}',
   );
 
   /// Extracts the authorisation code from the redirect URL, or null.
@@ -147,6 +150,90 @@ abstract final class PsnAuth {
           '&scope=${Uri.encodeQueryComponent(_scope)}'
           '&redirect_uri=${Uri.encodeQueryComponent(redirectUri)}',
         ),
+        previousRefresh: refreshToken,
+      );
+    } on SocketException {
+      throw PsnAuthException('Pas de connexion Internet.');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // PlayStation App session (game list, last played game)
+  //
+  // Derived from the NPSSO single sign-on cookie that Sony sets once you are
+  // signed in on its page (same flow as the psn-api / PSNAWP libraries).
+  // ---------------------------------------------------------------------------
+
+  static const _appClientId = '09515159-7237-4370-9b40-3806e67c0891';
+  static const _appClientSecret = 'ucPjka5tntB2KqsP';
+  static const _appRedirect = 'com.scee.psxandroid.scecompcall://redirect';
+  static const _appScope = 'psn:mobile.v2.core psn:clientapp';
+  static const _authzUrl = 'https://ca.account.sony.com/api/authz/v3/oauth';
+
+  /// Page that returns `{"npsso": "..."}` for the signed-in browser session.
+  static final ssoCookieUrl = Uri.parse('https://ca.account.sony.com/api/v1/ssocookie');
+
+  /// Extracts an NPSSO token from the ssocookie JSON (or a raw pasted value).
+  static String? npssoFrom(String text) {
+    final t = text.trim();
+    final m = RegExp(r'"npsso"\s*:\s*"([A-Za-z0-9]{40,})"').firstMatch(t);
+    if (m != null) return m.group(1);
+    return RegExp(r'^[A-Za-z0-9]{60,70}$').hasMatch(t) ? t : null;
+  }
+
+  static String get _appBasic => 'Basic ${base64.encode(utf8.encode('$_appClientId:$_appClientSecret'))}';
+
+  static Future<PsnTokens> _appToken(HttpClient client, String body, {String? previousRefresh}) async {
+    final req = await client.postUrl(Uri.parse('$_authzUrl/token'));
+    req.headers
+      ..set(HttpHeaders.authorizationHeader, _appBasic)
+      ..contentType = ContentType('application', 'x-www-form-urlencoded', charset: 'utf-8');
+    req.write(body);
+    final res = await req.close();
+    final text = await res.transform(utf8.decoder).join();
+    if (res.statusCode != 200) throw PsnAuthException('Session PlayStation refusée (${res.statusCode}).');
+    return _tokens(jsonDecode(text) as Map<String, dynamic>, previousRefresh: previousRefresh);
+  }
+
+  /// NPSSO -> PlayStation App tokens (no user interaction).
+  static Future<PsnTokens> appTokensFromNpsso(String npsso) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final req = await client.getUrl(
+        Uri.parse(
+          '$_authzUrl/authorize?access_type=offline&client_id=$_appClientId'
+          '&redirect_uri=${Uri.encodeQueryComponent(_appRedirect)}'
+          '&response_type=code&scope=${Uri.encodeQueryComponent(_appScope)}',
+        ),
+      );
+      req.followRedirects = false;
+      req.headers.set(HttpHeaders.cookieHeader, 'npsso=$npsso');
+      final res = await req.close();
+      await res.drain<void>();
+      final location = res.headers.value(HttpHeaders.locationHeader) ?? '';
+      final code = Uri.tryParse(location)?.queryParameters['code'];
+      if (code == null || code.isEmpty) throw PsnAuthException('Session PlayStation expirée, reconnectez-vous.');
+      return await _appToken(
+        client,
+        'code=${Uri.encodeQueryComponent(code)}&redirect_uri=${Uri.encodeQueryComponent(_appRedirect)}'
+        '&grant_type=authorization_code&token_format=jwt',
+      );
+    } on SocketException {
+      throw PsnAuthException('Pas de connexion Internet.');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<PsnTokens> refreshApp(String refreshToken) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      return await _appToken(
+        client,
+        'refresh_token=${Uri.encodeQueryComponent(refreshToken)}&grant_type=refresh_token'
+        '&token_format=jwt&scope=${Uri.encodeQueryComponent(_appScope)}',
         previousRefresh: refreshToken,
       );
     } on SocketException {

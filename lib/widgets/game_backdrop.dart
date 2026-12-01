@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/app_state.dart';
+import '../ui/glass.dart';
 
 /// Network image that fades in, and simply shows nothing on error.
 class GameImage extends StatelessWidget {
@@ -16,8 +17,12 @@ class GameImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Performance mode: decode a tiny version and let the GPU upscale it,
+    // which looks like a heavy blur but costs nothing per frame.
+    final cheapBlur = blur > 0 && G.lite;
     Widget img = Image.network(
       url,
+      cacheWidth: cheapBlur ? 40 : null,
       fit: BoxFit.cover,
       alignment: alignment,
       gaplessPlayback: true,
@@ -30,7 +35,7 @@ class GameImage extends StatelessWidget {
       ),
       errorBuilder: (_, _, _) => const SizedBox.shrink(),
     );
-    if (blur > 0) {
+    if (blur > 0 && !cheapBlur) {
       img = ImageFiltered(
         imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
         child: img,

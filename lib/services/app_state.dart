@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/console.dart';
 import '../models/settings.dart';
+import '../ui/glass.dart';
 import 'game_art.dart';
 import 'psn_auth.dart';
 
@@ -27,6 +28,7 @@ class AppState extends ChangeNotifier {
   static const _kConsoles = 'consoles_v1';
   static const _kSettings = 'settings_v1';
   static const _kPsn = 'psn_v1';
+  static const _kPsnApp = 'psn_app_v1';
 
   final core = PulseStreamCore.instance;
   late SharedPreferences _prefs;
@@ -37,6 +39,9 @@ class AppState extends ChangeNotifier {
 
   /// PSN session (null when signed out).
   PsnTokens? psnTokens;
+
+  /// PlayStation App session: game list / last played game.
+  PsnTokens? psnAppTokens;
   bool get psnSignedIn => psnTokens != null && settings.psnAccountId.isNotEmpty;
 
   final Map<String, _SeenHost> _seen = {};
@@ -117,6 +122,8 @@ class AppState extends ChangeNotifier {
       } catch (_) {}
     }
 
+    if (isMobile) G.lite = !settings.fullEffects;
+
     final rawPsn = _prefs.getString(_kPsn);
     if (rawPsn != null) {
       try {
@@ -124,11 +131,22 @@ class AppState extends ChangeNotifier {
         psnTokens = PsnTokens(j['access'] as String, j['refresh'] as String, DateTime.parse(j['expires'] as String));
       } catch (_) {}
     }
+    final rawApp = _prefs.getString(_kPsnApp);
+    if (rawApp != null) {
+      try {
+        final j = jsonDecode(rawApp) as Map<String, dynamic>;
+        psnAppTokens = PsnTokens(j['access'] as String, j['refresh'] as String, DateTime.parse(j['expires'] as String));
+      } catch (_) {}
+    }
 
     try {
       core.init(verbose: settings.verboseLogs);
     } catch (e) {
       initError = e.toString();
+    }
+    // artwork of the last games (public catalog, no sign-in needed)
+    for (final c in consoles) {
+      _resolveArt(c);
     }
     if (core.isReady) {
       _startGamepadWatch();
@@ -183,7 +201,34 @@ class AppState extends ChangeNotifier {
     await saveSettings();
   }
 
+  /// Called with the NPSSO cookie right after signing in.
+  Future<void> psnAttachNpsso(String npsso) async {
+    try {
+      await _saveApp(await PsnAuth.appTokensFromNpsso(npsso));
+      await _refreshAccountGame();
+    } catch (_) {}
+  }
+
+  Future<void> _saveApp(PsnTokens t) async {
+    psnAppTokens = t;
+    await _prefs.setString(
+      _kPsnApp,
+      jsonEncode({'access': t.accessToken, 'refresh': t.refreshToken, 'expires': t.expiresAt.toIso8601String()}),
+    );
+  }
+
+  Future<String?> _psnAppAccessToken() async {
+    final t = psnAppTokens;
+    if (t == null) return null;
+    if (DateTime.now().isBefore(t.expiresAt)) return t.accessToken;
+    final fresh = await PsnAuth.refreshApp(t.refreshToken);
+    await _saveApp(fresh);
+    return fresh.accessToken;
+  }
+
   Future<void> psnSignOut() async {
+    psnAppTokens = null;
+    await _prefs.remove(_kPsnApp);
     psnTokens = null;
     psnDevices = [];
     settings.psnOnlineId = null;
@@ -246,11 +291,7 @@ class AppState extends ChangeNotifier {
   Future<void> _resolveArt(RegisteredConsole c) async {
     final g = c.lastGame;
     if (g == null || g.bestImage != null) return;
-    String? token;
-    try {
-      if (psnSignedIn) token = await psnAccessToken();
-    } catch (_) {}
-    final art = await GameArt.lookup(g.titleId, name: g.name, psnToken: token);
+    final art = await GameArt.lookup(g.titleId, name: g.name);
     if (art == null || c.lastGame?.titleId != g.titleId) return;
     c.lastGame = art.copyWith(name: g.name.isNotEmpty ? g.name : null, playedAt: g.playedAt);
     await saveConsoles();
@@ -258,7 +299,9 @@ class AppState extends ChangeNotifier {
 
   Future<void> _refreshAccountGame() async {
     try {
-      final g = await GameArt.lastPlayedOnAccount(await psnAccessToken());
+      final token = await _psnAppAccessToken();
+      if (token == null) return;
+      final g = await GameArt.lastPlayedOnAccount(token);
       if (g != null) {
         accountLastGame = g;
         notifyListeners();

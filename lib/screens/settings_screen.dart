@@ -274,6 +274,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         GlassSection(
           header: 'Avancé',
           children: [
+            if (state.isMobile)
+              GlassRow(
+                icon: Icons.auto_awesome_rounded,
+                iconColor: const Color(0xFFBF5AF2),
+                title: 'Effets visuels avancés',
+                subtitle:
+                    'Flou en temps réel et fond animé. Plus beau, mais plus gourmand. Effet au prochain lancement.',
+                trailing: GlassSwitch(value: s.fullEffects, onChanged: (v) => _update(() => s.fullEffects = v)),
+              ),
             GlassRow(
               icon: Icons.bug_report_rounded,
               iconColor: G.grey,

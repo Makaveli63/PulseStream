@@ -4,6 +4,7 @@
 // rim, continuous (superellipse) corners, springy press feedback and an
 // animated aurora backdrop for the glass to refract.
 
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -29,6 +30,11 @@ abstract final class G {
   static const triangle = Color(0xFF5EEAC8);
 
   static const radius = 30.0;
+
+  /// Performance mode (phones/tablets): no live backdrop blur and a still
+  /// background. Live blur re-renders every glass surface each frame, which
+  /// is far too heavy for mobile GPUs.
+  static bool lite = Platform.isAndroid || Platform.isIOS;
   static const font = 'Inter';
 
   static TextStyle largeTitle = const TextStyle(
@@ -98,7 +104,13 @@ class AuroraBackground extends StatefulWidget {
 }
 
 class _AuroraBackgroundState extends State<AuroraBackground> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 40))..repeat();
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 40));
+
+  @override
+  void initState() {
+    super.initState();
+    if (!G.lite) _c.repeat(); // still wallpaper in performance mode
+  }
 
   @override
   void dispose() {
@@ -205,42 +217,43 @@ class GlassPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final br = BorderRadius.circular(radius);
     final t = tint;
+    final lite = G.lite;
+    final frost = lite ? this.frost * 1.45 : this.frost; // compensate the missing blur
+    Widget surface = CustomPaint(
+      foregroundPainter: _RimPainter(radius),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: t != null && tintStrength >= 0.5
+              ? LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color.lerp(t, Colors.white, 0.18)!.withValues(alpha: tintStrength),
+                    t.withValues(alpha: tintStrength * 0.92),
+                  ],
+                )
+              : LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color.lerp(Colors.white.withValues(alpha: 0.17 * frost), t, tintStrength)!,
+                    Color.lerp(Colors.white.withValues(alpha: 0.06 * frost), t?.withValues(alpha: 0.5), tintStrength)!,
+                    Color.lerp(Colors.white.withValues(alpha: 0.10 * frost), t, tintStrength)!,
+                  ],
+                  stops: const [0.0, 0.55, 1.0],
+                ),
+        ),
+        child: Padding(padding: padding, child: child),
+      ),
+    );
     Widget glass = ClipRSuperellipse(
       borderRadius: br,
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: CustomPaint(
-          foregroundPainter: _RimPainter(radius),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: t != null && tintStrength >= 0.5
-                  ? LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color.lerp(t, Colors.white, 0.18)!.withValues(alpha: tintStrength),
-                        t.withValues(alpha: tintStrength * 0.92),
-                      ],
-                    )
-                  : LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        Color.lerp(Colors.white.withValues(alpha: 0.17 * frost), t, tintStrength)!,
-                        Color.lerp(
-                          Colors.white.withValues(alpha: 0.06 * frost),
-                          t?.withValues(alpha: 0.5),
-                          tintStrength,
-                        )!,
-                        Color.lerp(Colors.white.withValues(alpha: 0.10 * frost), t, tintStrength)!,
-                      ],
-                      stops: const [0.0, 0.55, 1.0],
-                    ),
+      child: lite || blur <= 0
+          ? surface
+          : BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: surface,
             ),
-            child: Padding(padding: padding, child: child),
-          ),
-        ),
-      ),
     );
     if (shadow) {
       // Soft drop shadow (a rounded rect is visually identical once blurred);

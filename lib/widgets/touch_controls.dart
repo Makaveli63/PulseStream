@@ -30,6 +30,11 @@ class _PadState {
   }
 }
 
+/// Opacity of the on-screen controls, applied to each colour instead of a
+/// full-screen Opacity layer (which would cost an offscreen pass per video
+/// frame on mobile GPUs).
+double _alpha = 1;
+
 class TouchControls extends StatefulWidget {
   const TouchControls({super.key, this.opacity = 0.55});
 
@@ -77,10 +82,10 @@ class _TouchControlsState extends State<TouchControls> {
         final h = box.maxHeight;
         final unit = (h / 7).clamp(38.0, 70.0); // base size of a face button
         final stick = unit * 2.6;
+        _alpha = widget.opacity.clamp(0.1, 1.0);
         return Material(
           type: MaterialType.transparency,
-          child: Opacity(
-            opacity: widget.opacity,
+          child: RepaintBoundary(
             child: Stack(
               children: [
                 // ---- shoulders
@@ -255,22 +260,30 @@ class _RoundButtonState extends State<_RoundButton> {
           decoration: ShapeDecoration(
             shape: RoundedSuperellipseBorder(
               borderRadius: BorderRadius.circular(widget.size),
-              side: BorderSide(color: Colors.white.withValues(alpha: pressed ? 0.7 : 0.35), width: 1.2),
+              side: BorderSide(color: Colors.white.withValues(alpha: _alpha * (pressed ? 0.7 : 0.35)), width: 1.2),
             ),
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: pressed
-                  ? [color.withValues(alpha: 0.55), color.withValues(alpha: 0.30)]
-                  : [Colors.white.withValues(alpha: 0.22), Colors.white.withValues(alpha: 0.06)],
+                  ? [color.withValues(alpha: _alpha * 0.55), color.withValues(alpha: _alpha * 0.30)]
+                  : [Colors.white.withValues(alpha: _alpha * 0.22), Colors.white.withValues(alpha: _alpha * 0.06)],
             ),
-            shadows: [if (pressed) BoxShadow(color: color.withValues(alpha: 0.6), blurRadius: 18)],
+            shadows: [if (pressed) BoxShadow(color: color.withValues(alpha: _alpha * 0.6), blurRadius: 18)],
           ),
           alignment: Alignment.center,
           child: widget.symbol != null
-              ? PsSymbolIcon(widget.symbol!, size: widget.size * 0.42, color: color)
+              ? PsSymbolIcon(
+                  widget.symbol!,
+                  size: widget.size * 0.42,
+                  color: color.withValues(alpha: _alpha),
+                )
               : widget.icon != null
-              ? Icon(widget.icon, color: color, size: widget.size * 0.5)
+              ? Icon(
+                  widget.icon,
+                  color: color.withValues(alpha: _alpha),
+                  size: widget.size * 0.5,
+                )
               : Text(
                   widget.label ?? '',
                   style: TextStyle(
@@ -416,9 +429,12 @@ class _StickState extends State<_Stick> {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
-                  colors: [Colors.white.withValues(alpha: 0.04), Colors.white.withValues(alpha: 0.14)],
+                  colors: [
+                    Colors.white.withValues(alpha: _alpha * 0.04),
+                    Colors.white.withValues(alpha: _alpha * 0.14),
+                  ],
                 ),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 1.2),
+                border: Border.all(color: Colors.white.withValues(alpha: _alpha * 0.35), width: 1.2),
               ),
             ),
             Transform.translate(
@@ -432,12 +448,19 @@ class _StickState extends State<_Stick> {
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: _clicked
-                        ? [Colors.white.withValues(alpha: 0.9), Colors.white.withValues(alpha: 0.6)]
-                        : [Colors.white.withValues(alpha: 0.55), Colors.white.withValues(alpha: 0.22)],
+                        ? [Colors.white.withValues(alpha: _alpha * 0.9), Colors.white.withValues(alpha: _alpha * 0.6)]
+                        : [
+                            Colors.white.withValues(alpha: _alpha * 0.55),
+                            Colors.white.withValues(alpha: _alpha * 0.22),
+                          ],
                   ),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.6), width: 1),
+                  border: Border.all(color: Colors.white.withValues(alpha: _alpha * 0.6), width: 1),
                   boxShadow: [
-                    BoxShadow(color: Colors.black.withValues(alpha: 0.3), blurRadius: 12, offset: const Offset(0, 4)),
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: _alpha * 0.3),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
                   ],
                 ),
               ),
@@ -515,20 +538,25 @@ class _TouchpadState extends State<_Touchpad> {
             decoration: ShapeDecoration(
               shape: RoundedSuperellipseBorder(
                 borderRadius: BorderRadius.circular(22),
-                side: BorderSide(color: Colors.white.withValues(alpha: 0.35), width: 1.2),
+                side: BorderSide(color: Colors.white.withValues(alpha: _alpha * 0.35), width: 1.2),
               ),
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: _ids.isEmpty
-                    ? [Colors.white.withValues(alpha: 0.16), Colors.white.withValues(alpha: 0.04)]
-                    : [Colors.white.withValues(alpha: 0.32), Colors.white.withValues(alpha: 0.14)],
+                    ? [Colors.white.withValues(alpha: _alpha * 0.16), Colors.white.withValues(alpha: _alpha * 0.04)]
+                    : [Colors.white.withValues(alpha: _alpha * 0.32), Colors.white.withValues(alpha: _alpha * 0.14)],
               ),
             ),
             alignment: Alignment.center,
-            child: const Text(
+            child: Text(
               'PAVÉ TACTILE',
-              style: TextStyle(fontFamily: G.font, color: Colors.white60, fontSize: 10.5, letterSpacing: 2.4),
+              style: TextStyle(
+                fontFamily: G.font,
+                color: Colors.white.withValues(alpha: 0.6 * _alpha),
+                fontSize: 10.5,
+                letterSpacing: 2.4,
+              ),
             ),
           ),
         );

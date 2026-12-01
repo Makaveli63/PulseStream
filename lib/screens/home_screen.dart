@@ -250,11 +250,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: Icons.wifi_find_rounded,
                     iconColor: G.grey,
                     title: 'Aucune nouvelle console détectée',
-                    trailing: SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: G.secondary),
-                    ),
                   )
                 else
                   for (final h in unpaired)

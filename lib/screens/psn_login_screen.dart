@@ -6,6 +6,7 @@
 // user copies the final address and the app picks it up from the clipboard.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -38,6 +39,11 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
   String? _error;
   int _progress = 0;
 
+  /// Sign in by scanning a QR code with the phone (PlayStation App / camera).
+  /// Default on desktop/TV; on a phone the e-mail form is the default.
+  late bool _qr = !(Platform.isAndroid || Platform.isIOS);
+  bool _gettingNpsso = false;
+
   bool get _inApp => Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
 
   @override
@@ -50,6 +56,9 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
         ..setNavigationDelegate(
           NavigationDelegate(
             onProgress: (p) => mounted ? setState(() => _progress = p) : null,
+            onPageFinished: (url) {
+              if (_gettingNpsso && url.startsWith(PsnAuth.ssoCookieUrl.toString())) _readNpsso();
+            },
             onNavigationRequest: (req) {
               final code = PsnAuth.codeFromUrl(req.url);
               if (code != null) {
@@ -64,7 +73,7 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
             },
           ),
         )
-        ..loadRequest(PsnAuth.loginUrl());
+        ..loadRequest(PsnAuth.loginUrl(qr: _qr));
     } else {
       // Desktop: watch the clipboard for the redirect address.
       _clipboardTimer = Timer.periodic(const Duration(milliseconds: 800), (_) async {
@@ -88,7 +97,7 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
 
   Future<void> _openBrowser() async {
     await Clipboard.setData(const ClipboardData(text: ''));
-    final ok = await launchUrl(PsnAuth.loginUrl(), mode: LaunchMode.externalApplication);
+    final ok = await launchUrl(PsnAuth.loginUrl(qr: _qr), mode: LaunchMode.externalApplication);
     setState(() {
       _browserOpened = ok;
       _error = ok ? null : 'Impossible d\'ouvrir le navigateur.';
@@ -104,6 +113,7 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
     try {
       final account = await PsnAuth.accountFromCode(code);
       await state.psnSignIn(account);
+      await _fetchNpsso(); // last played game, best effort
       if (!mounted) return;
       showGlassToast(context, account.onlineId != null ? 'Connecté : ${account.onlineId}' : 'Connecté au PSN');
       Navigator.of(context).pop(true);
@@ -113,7 +123,39 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
         _busy = false;
         _error = e.toString();
       });
-      _web?.loadRequest(PsnAuth.loginUrl());
+      _web?.loadRequest(PsnAuth.loginUrl(qr: _qr));
+    }
+  }
+
+  void _setQr(bool qr) {
+    setState(() => _qr = qr);
+    _web?.loadRequest(PsnAuth.loginUrl(qr: qr));
+  }
+
+  /// After sign-in, the WebView holds Sony's single sign-on cookie: read it
+  /// (ssocookie page) to open the PlayStation App session (game list).
+  Completer<void>? _npssoDone;
+
+  Future<void> _fetchNpsso() async {
+    final web = _web;
+    if (web == null) return;
+    _npssoDone = Completer<void>();
+    _gettingNpsso = true;
+    await web.loadRequest(PsnAuth.ssoCookieUrl);
+    await _npssoDone!.future.timeout(const Duration(seconds: 12), onTimeout: () {});
+    _gettingNpsso = false;
+  }
+
+  Future<void> _readNpsso() async {
+    try {
+      final raw = await _web!.runJavaScriptReturningResult('document.body.innerText');
+      var text = raw is String ? raw : '$raw';
+      if (text.startsWith('"')) text = (jsonDecode(text) as String?) ?? text; // JSON-encoded on Android
+      final npsso = PsnAuth.npssoFrom(text);
+      if (npsso != null) await state.psnAttachNpsso(npsso);
+    } catch (_) {
+    } finally {
+      _npssoDone?.complete();
     }
   }
 
@@ -154,10 +196,18 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
               ],
             ),
           )
-        else if (_inApp)
-          _webView()
-        else
-          ..._desktopSteps(),
+        else ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: GlassSegmented<bool>(
+              value: _qr,
+              values: const [true, false],
+              label: (v) => v ? 'Code QR (appli PlayStation)' : 'E-mail et mot de passe',
+              onChanged: _setQr,
+            ),
+          ),
+          if (_inApp) _webView() else ..._desktopSteps(),
+        ],
         const SizedBox(height: 18),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -206,7 +256,13 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _step(1, 'Ouvrez la page de connexion PlayStation dans votre navigateur et connectez-vous.'),
+          _step(
+            1,
+            _qr
+                ? 'Ouvrez la page de connexion, puis scannez le QR code avec votre téléphone '
+                      '(appli PlayStation ou appareil photo) et validez.'
+                : 'Ouvrez la page de connexion PlayStation dans votre navigateur et connectez-vous.',
+          ),
           const SizedBox(height: 16),
           _step(2, 'Une page presque vide affiche « redirect » : copiez son adresse (Ctrl+L puis Ctrl+C).'),
           const SizedBox(height: 16),

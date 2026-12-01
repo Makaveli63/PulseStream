@@ -3,6 +3,8 @@
 // Output: build/preview/*.png
 import 'dart:io';
 
+import 'package:playbridge/services/game_art.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,8 +27,13 @@ Future<void> _loadFont(String family, List<String> files) async {
 Future<void> _shot(WidgetTester tester, Widget app, String name, {Size size = const Size(1280, 800), double dpr = 1}) async {
   tester.view.physicalSize = size * dpr;
   tester.view.devicePixelRatio = dpr;
+  HttpOverrides.global = _SandboxProxy();
   await tester.pumpWidget(app);
-  await tester.pump(const Duration(milliseconds: 600));
+  // let network images (game art) load for real
+  for (var i = 0; i < 8; i++) {
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 700)));
+    await tester.pump(const Duration(milliseconds: 800));
+  }
   await expectLater(find.byType(MaterialApp).first, matchesGoldenFile('../build/preview/$name.png'));
 }
 
@@ -43,7 +50,13 @@ void main() {
       ..addAll([
         RegisteredConsole(
             mac: 'a', nickname: 'PS5 Salon', host: '192.168.1.20', ps5: true, target: 1000100,
-            registKeyHex: '00', morningHex: '00'),
+            registKeyHex: '00', morningHex: '00',
+            lastGame: GameInfo(
+              titleId: 'PPSA03420',
+              name: 'Grand Theft Auto V',
+              imageUrl: 'https://image.api.playstation.com/vulcan/ap/rnd/202203/0302/bZ1JTRXzoyl3hkcsloKcCgdB.jpg?w=1280',
+              playedAt: DateTime(2026, 12, 1),
+            )),
         RegisteredConsole(
             mac: 'b', nickname: 'PS4 Pro Chambre', host: '192.168.1.50', ps5: false, target: 1000,
             registKeyHex: '00', morningHex: '00'),
@@ -80,4 +93,14 @@ void main() {
         size: const Size(915, 412),
         dpr: 2.5,
       ));
+}
+
+class _SandboxProxy extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    final ctx = SecurityContext(withTrustedRoots: true);
+    const ca = '/root/.ccr/ca-bundle.crt';
+    if (File(ca).existsSync()) ctx.setTrustedCertificates(ca);
+    return super.createHttpClient(ctx)..findProxy = HttpClient.findProxyFromEnvironment;
+  }
 }

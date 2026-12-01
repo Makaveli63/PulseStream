@@ -92,6 +92,20 @@ class ConsoleCard extends StatelessWidget {
                       ],
                     ),
                     const Spacer(),
+                    // Game logo over the key art, like the PS5 home screen
+                    if (last?.logoUrl != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 44, maxWidth: 220),
+                          child: Image.network(
+                            last!.logoUrl!,
+                            fit: BoxFit.contain,
+                            alignment: Alignment.centerLeft,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                        ),
+                      ),
                     Text(
                       console.nickname,
                       style: G.title.copyWith(fontSize: 24),
