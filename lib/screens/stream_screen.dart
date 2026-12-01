@@ -6,19 +6,27 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:playbridge_core/playbridge_core.dart';
 
-import '../app.dart';
 import '../input/keyboard_input.dart';
 import '../models/console.dart';
 import '../services/app_state.dart';
+import '../util/bytes.dart';
+import '../ui/glass.dart';
 import '../widgets/stats_overlay.dart';
 import '../widgets/touch_controls.dart';
 
 enum _Phase { waking, connecting, streaming, ended }
 
 class StreamScreen extends StatefulWidget {
-  const StreamScreen({super.key, required this.console});
+  const StreamScreen({super.key, this.console, this.psnDevice}) : assert(console != null || psnDevice != null);
 
-  final RegisteredConsole console;
+  /// Paired console (local network, or Internet when it has a PSN id).
+  final RegisteredConsole? console;
+
+  /// Console from the PSN account that is not paired yet (Internet only).
+  final PsnDevice? psnDevice;
+
+  String get name => console?.nickname ?? psnDevice!.name;
+  bool get ps5 => console?.ps5 ?? psnDevice!.ps5;
 
   @override
   State<StreamScreen> createState() => _StreamScreenState();
@@ -56,8 +64,7 @@ class _StreamScreenState extends State<StreamScreen> {
   Future<void> _enterStreamMode() async {
     if (state.isMobile) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      await SystemChrome.setPreferredOrientations(
-          [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     }
     await core.setKeepScreenOn(true);
     await core.setGamepadCapture(true);
@@ -87,50 +94,112 @@ class _StreamScreenState extends State<StreamScreen> {
 
   // ------------------------------------------------------------------ flow
 
+  String? _duidHex;
+  bool _viaPsn = false;
+
   Future<void> _start() async {
     setState(() {
       _error = null;
       _phase = _Phase.connecting;
-      _status = 'Connexion…';
+      _status = 'Recherche de ${widget.name}…';
     });
     final c = widget.console;
+    _duidHex = widget.psnDevice?.duidHex ?? c?.duidHex;
+    final canPsn = _duidHex != null && state.psnSignedIn;
 
-    if (state.settings.autoWake && c.host.isNotEmpty) {
-      final ok = await _wakeIfNeeded(c);
+    // 1. Local network first (lowest latency), 2. PSN over the Internet.
+    _viaPsn = c == null;
+    if (c != null) {
+      final onLan = c.host.isNotEmpty && await _seenOnLan(c);
       if (!mounted) return;
-      if (!ok) {
-        _fail('La console ne répond pas. Vérifiez qu\'elle est allumée ou en mode repos '
-            'avec « Rester connecté à Internet » activé.');
-        return;
+      if (!onLan && canPsn) {
+        _viaPsn = true;
+      } else if (state.settings.autoWake && c.host.isNotEmpty) {
+        final ok = await _wakeIfNeeded(c);
+        if (!mounted) return;
+        if (!ok) {
+          if (canPsn) {
+            _viaPsn = true;
+          } else {
+            _fail(
+              'La console ne répond pas. Vérifiez qu\'elle est allumée ou en mode repos '
+              'avec « Rester connecté à Internet » activé. '
+              'Hors de chez vous, connectez-vous à PlayStation Network dans les Réglages.',
+            );
+            return;
+          }
+        }
       }
+    }
+    if (_viaPsn && !canPsn) {
+      _fail('Connectez-vous à PlayStation Network pour jouer via Internet.');
+      return;
     }
 
     final s = state.settings;
     try {
+      String? token;
+      if (_viaPsn) {
+        setState(() => _status = 'Connexion à PlayStation Network…');
+        token = await state.psnAccessToken();
+        if (!mounted) return;
+      }
       _textureId = await core.createVideoTexture(s.resolution.width, s.resolution.height);
       if (!mounted) return;
       _sub?.cancel();
       _sub = core.sessionEvents.listen(_onEvent);
-      core.startSession(SessionConfig(
-        host: c.host,
-        ps5: c.ps5,
-        registKey: c.registKey,
-        morning: c.morning,
-        width: s.resolution.width,
-        height: s.resolution.height,
-        fps: s.fps,
-        bitrateKbps: s.bitrateKbps,
-        codec: c.ps5 ? s.codec : VideoCodec.h264,
-        dualSense: s.dualSense,
-        hardwareDecode: s.hardwareDecode,
-        audio: s.audioEnabled,
-        audioBufferMs: s.audioBufferMs,
-      ));
+      final account = parsePsnAccountId(s.psnAccountId);
+      final codec = widget.ps5 ? s.codec : VideoCodec.h264;
+      core.startSession(
+        _viaPsn
+            ? SessionConfig.psn(
+                psnToken: token!,
+                duid: hexToBytes(_duidHex!),
+                ps5: widget.ps5,
+                psnAccountId: account,
+                width: s.resolution.width,
+                height: s.resolution.height,
+                fps: s.fps,
+                bitrateKbps: s.bitrateKbps,
+                codec: codec,
+                dualSense: s.dualSense,
+                hardwareDecode: s.hardwareDecode,
+                audio: s.audioEnabled,
+                audioBufferMs: s.audioBufferMs < 80 ? 80 : s.audioBufferMs,
+              )
+            : SessionConfig(
+                host: c!.host,
+                ps5: c.ps5,
+                registKey: c.registKey,
+                morning: c.morning,
+                psnAccountId: account,
+                width: s.resolution.width,
+                height: s.resolution.height,
+                fps: s.fps,
+                bitrateKbps: s.bitrateKbps,
+                codec: codec,
+                dualSense: s.dualSense,
+                hardwareDecode: s.hardwareDecode,
+                audio: s.audioEnabled,
+                audioBufferMs: s.audioBufferMs,
+              ),
+      );
       _sessionRunning = true;
-      setState(() => _status = 'Ouverture de la session sur ${c.nickname}…');
+      setState(() => _status = _viaPsn ? 'Connexion via Internet…' : 'Ouverture de la session sur ${widget.name}…');
     } catch (e) {
       _fail('Impossible de démarrer le stream : $e');
     }
+  }
+
+  /// True when the console answers discovery on the local network.
+  Future<bool> _seenOnLan(RegisteredConsole c) async {
+    state.startDiscovery();
+    for (var i = 0; i < 12 && state.discoveredFor(c) == null; i++) {
+      await Future.delayed(const Duration(milliseconds: 150));
+    }
+    final seen = state.discoveredFor(c) != null;
+    if (!seen) state.stopDiscovery();
+    return seen || c.manualHost;
   }
 
   /// Wakes the console when it is in rest mode and waits until it's ready.
@@ -205,10 +274,24 @@ class _StreamScreenState extends State<StreamScreen> {
         _openKeyboard();
       case 'nickname':
         final name = e.get<String>('name');
-        if (name != null && name.isNotEmpty && name != widget.console.nickname) {
-          widget.console.nickname = name;
+        final c = widget.console;
+        if (c != null && name != null && name.isNotEmpty && name != c.nickname) {
+          c.nickname = name;
           state.saveConsoles();
         }
+      case 'psn_progress':
+        setState(() {
+          _status = switch (e.get<String>('step')) {
+            'upnp' => 'Préparation de la connexion…',
+            'session' => 'Connexion aux serveurs PlayStation…',
+            'console' => 'Contact de ${widget.name} via Internet…',
+            'punch' => 'Établissement de la liaison directe…',
+            _ => 'Démarrage du flux…',
+          };
+        });
+      case 'regist':
+        // Automatic pairing done by the console during a PSN session.
+        state.saveAutoRegistration(e.json, duidHex: _duidHex, fallbackName: widget.name);
     }
   }
 
@@ -216,6 +299,10 @@ class _StreamScreenState extends State<StreamScreen> {
     if (reason.contains('In Use')) return 'La console est déjà utilisée par une autre session Remote Play.';
     if (reason.contains('Crash')) return 'Le service Remote Play de la console a planté. Redémarrez la console.';
     if (reason.contains('Version')) return 'Version du protocole non prise en charge par la console.';
+    if (reason.contains('PSN Connection Failed')) {
+      return 'Connexion via Internet impossible. Le réseau actuel bloque peut-être la liaison directe '
+          '(Wi-Fi d\'entreprise, certaines box 4G). Essayez un autre réseau ou un VPN.';
+    }
     if (reason.contains('Connection Refused')) {
       return 'Connexion refusée. La Lecture à distance est-elle activée et la console appairée ?';
     }
@@ -226,27 +313,34 @@ class _StreamScreenState extends State<StreamScreen> {
     if (_pinDialogOpen) return;
     _pinDialogOpen = true;
     final ctrl = TextEditingController();
-    final pin = await showDialog<String>(
+    final pin = await showGlassDialog<String>(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Code de connexion'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(incorrect ? 'Code incorrect, réessayez.' : 'Saisissez le code de connexion de votre compte PSN.'),
-          const SizedBox(height: 12),
-          TextField(
-            controller: ctrl,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            obscureText: true,
-            maxLength: 4,
+      dismissible: false,
+      title: 'Code de connexion',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            incorrect ? 'Code incorrect, réessayez.' : 'Saisissez le code de connexion de votre compte PSN.',
+            style: G.callout,
+            textAlign: TextAlign.center,
           ),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Valider')),
+          const SizedBox(height: 14),
+          GlassTextField(
+            controller: ctrl,
+            label: 'Code',
+            keyboardType: TextInputType.number,
+            obscure: true,
+            maxLength: 4,
+            big: true,
+            autofocus: true,
+          ),
         ],
       ),
+      actions: (ctx) => [
+        GlassButton(label: 'Annuler', onTap: () => Navigator.pop(ctx)),
+        GlassButton(label: 'Valider', prominent: true, onTap: () => Navigator.pop(ctx, ctrl.text)),
+      ],
     );
     _pinDialogOpen = false;
     if (pin == null || pin.isEmpty) {
@@ -260,21 +354,20 @@ class _StreamScreenState extends State<StreamScreen> {
 
   Future<void> _openKeyboard() async {
     final ctrl = TextEditingController();
-    final text = await showDialog<String>(
+    final text = await showGlassDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Clavier'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          onChanged: core.keyboardSetText,
-          onSubmitted: (v) => Navigator.pop(ctx, v),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Envoyer')),
-        ],
+      title: 'Envoyer du texte',
+      content: GlassTextField(
+        controller: ctrl,
+        label: 'Texte',
+        icon: Icons.keyboard_rounded,
+        autofocus: true,
+        onChanged: core.keyboardSetText,
       ),
+      actions: (ctx) => [
+        GlassButton(label: 'Annuler', onTap: () => Navigator.pop(ctx)),
+        GlassButton(label: 'Envoyer', prominent: true, onTap: () => Navigator.pop(ctx, ctrl.text)),
+      ],
     );
     if (text == null) {
       core.keyboardReject();
@@ -316,76 +409,110 @@ class _StreamScreenState extends State<StreamScreen> {
 
   Future<void> _openMenu() async {
     _keyboard.reset();
-    await showModalBottomSheet<void>(
+    await showGlassSheet<void>(
       context: context,
-      backgroundColor: PBColors.surface,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            ListTile(
-              leading: const Icon(Icons.home_rounded),
-              title: const Text('Écran d\'accueil PlayStation'),
-              onTap: () {
-                Navigator.pop(ctx);
-                core.goHome();
-              },
+      builder: (ctx) {
+        void close(VoidCallback action) {
+          Navigator.pop(ctx);
+          action();
+        }
+
+        return StatefulBuilder(
+          builder: (ctx, setSheet) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(widget.name, style: G.title),
+                            const SizedBox(height: 2),
+                            Text(
+                              _phase == _Phase.streaming
+                                  ? '${state.settings.resolution.label} · ${state.settings.fps} i/s'
+                                  : _status,
+                              style: G.caption,
+                            ),
+                          ],
+                        ),
+                      ),
+                      GlassIconButton(icon: Icons.close_rounded, size: 38, onTap: () => Navigator.pop(ctx)),
+                    ],
+                  ),
+                ),
+                // quick actions grid
+                Row(
+                  children: [
+                    _QuickAction(
+                      icon: Icons.sports_esports_rounded,
+                      label: 'Accueil PS',
+                      onTap: () => close(core.goHome),
+                    ),
+                    _QuickAction(icon: Icons.keyboard_rounded, label: 'Texte', onTap: () => close(_openKeyboard)),
+                    _QuickAction(
+                      icon: Icons.bedtime_rounded,
+                      label: 'Mode repos',
+                      onTap: () => close(core.sleepConsole),
+                    ),
+                    if (!state.isMobile)
+                      _QuickAction(
+                        icon: _fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+                        label: 'Plein écran',
+                        onTap: () => close(_toggleFullscreen),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                GlassRow(
+                  icon: Icons.touch_app_rounded,
+                  iconColor: const Color(0xFFBF5AF2),
+                  title: 'Manette tactile',
+                  trailing: GlassSwitch(
+                    value: _showTouch,
+                    onChanged: (v) {
+                      setState(() => _showTouch = v);
+                      setSheet(() {});
+                    },
+                  ),
+                ),
+                GlassRow(
+                  icon: Icons.insights_rounded,
+                  iconColor: const Color(0xFF64D2FF),
+                  title: 'Statistiques',
+                  trailing: GlassSwitch(
+                    value: _showStats,
+                    onChanged: (v) {
+                      setState(() => _showStats = v);
+                      setSheet(() {});
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
+                  child: GlassButton(
+                    label: 'Quitter la partie',
+                    icon: Icons.logout_rounded,
+                    prominent: true,
+                    color: G.red,
+                    expand: true,
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      Navigator.of(context).pop();
+                    },
+                  ),
+                ),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.keyboard_rounded),
-              title: const Text('Envoyer du texte'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _openKeyboard();
-              },
-            ),
-            SwitchListTile(
-              secondary: const Icon(Icons.touch_app_rounded),
-              title: const Text('Commandes tactiles'),
-              value: _showTouch,
-              onChanged: (v) {
-                setState(() => _showTouch = v);
-                Navigator.pop(ctx);
-              },
-            ),
-            SwitchListTile(
-              secondary: const Icon(Icons.speed_rounded),
-              title: const Text('Statistiques'),
-              value: _showStats,
-              onChanged: (v) {
-                setState(() => _showStats = v);
-                Navigator.pop(ctx);
-              },
-            ),
-            if (!state.isMobile)
-              SwitchListTile(
-                secondary: const Icon(Icons.fullscreen_rounded),
-                title: const Text('Plein écran (F11)'),
-                value: _fullscreen,
-                onChanged: (_) {
-                  Navigator.pop(ctx);
-                  _toggleFullscreen();
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.bedtime_rounded),
-              title: const Text('Mettre la console en mode repos'),
-              onTap: () {
-                Navigator.pop(ctx);
-                core.sleepConsole();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.logout_rounded, color: PBColors.circle),
-              title: const Text('Quitter le stream'),
-              onTap: () {
-                Navigator.pop(ctx);
-                Navigator.of(context).pop();
-              },
-            ),
-          ]),
-        ),
-      ),
+          ),
+        );
+      },
     );
     _focus.requestFocus();
   }
@@ -408,64 +535,181 @@ class _StreamScreenState extends State<StreamScreen> {
         onKeyEvent: _onKey,
         child: Scaffold(
           backgroundColor: Colors.black,
-          body: Stack(fit: StackFit.expand, children: [
-            if (_phase == _Phase.streaming)
-              stretch
-                  ? SizedBox.expand(child: texture)
-                  : Center(child: AspectRatio(aspectRatio: 16 / 9, child: texture)),
-            if (_phase == _Phase.connecting || _phase == _Phase.waking) _Connecting(status: _status, waking: _phase == _Phase.waking),
-            if (_phase == _Phase.ended)
-              _Ended(
-                message: _error ?? 'Session terminée',
-                onRetry: _start,
-                onBack: () => Navigator.of(context).pop(),
-              ),
-            if (_phase == _Phase.streaming && _showTouch)
-              TouchControls(opacity: state.settings.touchOpacity),
-            if (_phase == _Phase.streaming && _showStats)
-              Positioned(left: 12, top: 12, child: StatsOverlay(stats: _stats)),
-            if (_phase != _Phase.ended)
-              Positioned(
-                top: 6,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: IconButton(
-                    tooltip: 'Menu (Échap)',
-                    style: IconButton.styleFrom(backgroundColor: Colors.black38),
-                    icon: const Icon(Icons.more_horiz_rounded, color: Colors.white70),
-                    onPressed: _openMenu,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (_phase == _Phase.streaming)
+                stretch
+                    ? SizedBox.expand(child: texture)
+                    : Center(
+                        child: AspectRatio(aspectRatio: 16 / 9, child: texture),
+                      ),
+              if (_phase == _Phase.connecting || _phase == _Phase.waking)
+                _Connecting(status: _status, waking: _phase == _Phase.waking, name: widget.name, ps5: widget.ps5),
+              if (_phase == _Phase.ended)
+                _Ended(
+                  message: _error ?? 'Session terminée',
+                  onRetry: _start,
+                  onBack: () => Navigator.of(context).pop(),
+                ),
+              if (_phase == _Phase.streaming && _showTouch) TouchControls(opacity: state.settings.touchOpacity),
+              if (_phase == _Phase.streaming && _showStats)
+                Positioned(left: 12, top: 12, child: StatsOverlay(stats: _stats)),
+              if (_phase != _Phase.ended)
+                Positioned(
+                  top: 6,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Opacity(
+                      opacity: _phase == _Phase.streaming ? 0.75 : 1,
+                      child: GlassIconButton(
+                        icon: Icons.more_horiz_rounded,
+                        size: 40,
+                        tooltip: 'Menu (Échap)',
+                        onTap: _openMenu,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-          ]),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _Connecting extends StatelessWidget {
-  const _Connecting({required this.status, required this.waking});
-  final String status;
-  final bool waking;
+class _QuickAction extends StatelessWidget {
+  const _QuickAction({required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(waking ? Icons.power_settings_new_rounded : Icons.cast_connected_rounded,
-              size: 56, color: PBColors.primary),
-          const SizedBox(height: 24),
-          const SizedBox(width: 220, child: LinearProgressIndicator()),
-          const SizedBox(height: 16),
-          Text(status, style: const TextStyle(color: Colors.white70)),
-          if (Platform.isAndroid) ...[
+  Widget build(BuildContext context) => Expanded(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Pressable(
+        onTap: onTap,
+        child: GlassPanel(
+          radius: 22,
+          shadow: false,
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Column(
+            children: [
+              Icon(icon, color: G.label, size: 26),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                style: G.caption.copyWith(color: G.label),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Connecting extends StatefulWidget {
+  const _Connecting({required this.status, required this.waking, required this.name, required this.ps5});
+  final String status;
+  final bool waking;
+  final String name;
+  final bool ps5;
+
+  @override
+  State<_Connecting> createState() => _ConnectingState();
+}
+
+class _ConnectingState extends State<_Connecting> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.waking ? G.orange : G.accent;
+    return AuroraBackground(
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 180,
+              height: 180,
+              child: AnimatedBuilder(
+                animation: _pulse,
+                builder: (context, _) => Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    for (var i = 0; i < 2; i++)
+                      Builder(
+                        builder: (context) {
+                          final t = (_pulse.value + i * 0.5) % 1.0;
+                          return Opacity(
+                            opacity: (1 - t) * 0.6,
+                            child: Container(
+                              width: 96 + 84 * t,
+                              height: 96 + 84 * t,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: color, width: 2),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    GlassPanel(
+                      radius: 48,
+                      tint: color,
+                      tintStrength: 0.35,
+                      child: SizedBox(
+                        width: 96,
+                        height: 96,
+                        child: Icon(
+                          widget.waking ? Icons.power_settings_new_rounded : Icons.sports_esports_rounded,
+                          size: 44,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 26),
+            Text(widget.name, style: G.title),
             const SizedBox(height: 8),
-            const Text('Astuce : connectez une manette Bluetooth pour une meilleure expérience',
-                style: TextStyle(color: Colors.white38, fontSize: 12)),
+            Text(widget.status, style: G.callout),
+            if (Platform.isAndroid) ...[
+              const SizedBox(height: 26),
+              GlassPanel(
+                radius: 20,
+                shadow: false,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.gamepad_rounded, size: 18, color: G.secondary),
+                    const SizedBox(width: 8),
+                    Text('Astuce : une manette Bluetooth offre la meilleure expérience', style: G.caption),
+                  ],
+                ),
+              ),
+            ],
           ],
-        ]),
-      );
+        ),
+      ),
+    );
+  }
 }
 
 class _Ended extends StatelessWidget {
@@ -475,25 +719,50 @@ class _Ended extends StatelessWidget {
   final VoidCallback onBack;
 
   @override
-  Widget build(BuildContext context) => Center(
+  Widget build(BuildContext context) => AuroraBackground(
+    child: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                const Icon(Icons.link_off_rounded, size: 48, color: PBColors.circle),
-                const SizedBox(height: 16),
-                Text(message, textAlign: TextAlign.center),
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: GlassPanel(
+            radius: 36,
+            padding: const EdgeInsets.fromLTRB(26, 30, 26, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(color: G.red.withValues(alpha: 0.18), shape: BoxShape.circle),
+                  child: const Icon(Icons.link_off_rounded, size: 32, color: G.red),
+                ),
+                const SizedBox(height: 18),
+                Text('Connexion interrompue', style: G.title.copyWith(fontSize: 20)),
+                const SizedBox(height: 10),
+                Text(message, textAlign: TextAlign.center, style: G.callout),
                 const SizedBox(height: 24),
-                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  OutlinedButton(onPressed: onBack, child: const Text('Retour')),
-                  const SizedBox(width: 12),
-                  FilledButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh_rounded), label: const Text('Réessayer')),
-                ]),
-              ]),
+                Row(
+                  children: [
+                    Expanded(
+                      child: GlassButton(label: 'Retour', onTap: onBack),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: GlassButton(
+                        label: 'Réessayer',
+                        icon: Icons.refresh_rounded,
+                        prominent: true,
+                        onTap: onRetry,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 }

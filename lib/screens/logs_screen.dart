@@ -4,8 +4,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../app.dart';
 import '../services/app_state.dart';
+import '../ui/glass.dart';
 
 class LogsScreen extends StatefulWidget {
   const LogsScreen({super.key});
@@ -37,44 +37,55 @@ class _LogsScreenState extends State<LogsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final logs = state.logs.reversed.toList();
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Journal'),
-        actions: [
-          IconButton(
-            tooltip: 'Copier',
-            icon: const Icon(Icons.copy_rounded),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(
-                  text: state.logs.map((l) => '${_fmt(l.time)} ${l.message}').join('\n')));
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Journal copié')));
-            },
-          ),
-          IconButton(
-            tooltip: 'Effacer',
-            icon: const Icon(Icons.delete_outline_rounded),
-            onPressed: () => setState(state.logs.clear),
-          ),
-        ],
-      ),
-      body: logs.isEmpty
-          ? const Center(child: Text('Aucun message', style: TextStyle(color: Colors.white54)))
-          : ListView.builder(
-              padding: const EdgeInsets.all(12),
-              itemCount: logs.length,
-              itemBuilder: (context, i) {
-                final l = logs[i];
-                final color = l.isError ? PBColors.circle : (l.isWarning ? PBColors.standby : Colors.white70);
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: SelectableText(
-                    '${_fmt(l.time)}  ${l.message}',
-                    style: TextStyle(fontFamily: 'monospace', fontSize: 12, color: color),
-                  ),
-                );
-              },
-            ),
+    final logs = state.logs.reversed.take(400).toList();
+    return GlassPage(
+      title: 'Journal',
+      subtitle: 'Messages du moteur Remote Play',
+      maxWidth: 1000,
+      actions: [
+        GlassIconButton(
+          icon: Icons.copy_rounded,
+          tooltip: 'Copier',
+          onTap: () {
+            Clipboard.setData(ClipboardData(text: state.logs.map((l) => '${_fmt(l.time)} ${l.message}').join('\n')));
+            showGlassToast(context, 'Journal copié');
+          },
+        ),
+        GlassIconButton(
+          icon: Icons.delete_outline_rounded,
+          tooltip: 'Effacer',
+          onTap: () => setState(state.logs.clear),
+        ),
+      ],
+      children: [
+        GlassPanel(
+          radius: 26,
+          padding: const EdgeInsets.all(16),
+          child: logs.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Center(child: Text('Aucun message', style: G.callout)),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final l in logs)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: SelectableText(
+                          '${_fmt(l.time)}  ${l.message}',
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 12,
+                            height: 1.4,
+                            color: l.isError ? G.red : (l.isWarning ? G.orange : G.secondary),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
     );
   }
 }

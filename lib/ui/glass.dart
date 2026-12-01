@@ -1,0 +1,1036 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// "Liquid glass" design system: frosted translucent material with a specular
+// rim, continuous (superellipse) corners, springy press feedback and an
+// animated aurora backdrop for the glass to refract.
+
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoSwitch, CupertinoSlider;
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+abstract final class G {
+  static const bg = Color(0xFF05070D);
+  static const accent = Color(0xFF0A84FF); // system blue (dark)
+  static const green = Color(0xFF30D158);
+  static const orange = Color(0xFFFF9F0A);
+  static const red = Color(0xFFFF453A);
+  static const grey = Color(0xFF8E8E93);
+  static const label = Color(0xFFF5F5F7);
+  static const secondary = Color(0x99EBEBF5); // 60 %
+  static const tertiary = Color(0x4DEBEBF5); // 30 %
+  static const separator = Color(0x33FFFFFF);
+
+  static const cross = Color(0xFF8AB4F8);
+  static const circle = Color(0xFFFF7B7B);
+  static const square = Color(0xFFF2A7E4);
+  static const triangle = Color(0xFF5EEAC8);
+
+  static const radius = 30.0;
+  static const font = 'Inter';
+
+  static TextStyle largeTitle = const TextStyle(
+    fontFamily: font,
+    fontSize: 34,
+    fontWeight: FontWeight.w800,
+    letterSpacing: -0.9,
+    color: label,
+    height: 1.1,
+  );
+  static TextStyle title = const TextStyle(
+    fontFamily: font,
+    fontSize: 22,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.5,
+    color: label,
+  );
+  static TextStyle headline = const TextStyle(
+    fontFamily: font,
+    fontSize: 17,
+    fontWeight: FontWeight.w600,
+    letterSpacing: -0.4,
+    color: label,
+  );
+  static TextStyle body = const TextStyle(
+    fontFamily: font,
+    fontSize: 16,
+    fontWeight: FontWeight.w400,
+    letterSpacing: -0.3,
+    color: label,
+  );
+  static TextStyle callout = const TextStyle(
+    fontFamily: font,
+    fontSize: 14.5,
+    fontWeight: FontWeight.w400,
+    letterSpacing: -0.2,
+    color: secondary,
+    height: 1.35,
+  );
+  static TextStyle caption = const TextStyle(
+    fontFamily: font,
+    fontSize: 12.5,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0,
+    color: secondary,
+  );
+  static TextStyle sectionHeader = const TextStyle(
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: FontWeight.w600,
+    letterSpacing: 0.4,
+    color: tertiary,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Backdrop
+// ---------------------------------------------------------------------------
+
+/// Slowly drifting colour fields behind the glass (like a wallpaper).
+class AuroraBackground extends StatefulWidget {
+  const AuroraBackground({super.key, this.child});
+  final Widget? child;
+
+  @override
+  State<AuroraBackground> createState() => _AuroraBackgroundState();
+}
+
+class _AuroraBackgroundState extends State<AuroraBackground> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 40))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (context, _) => CustomPaint(painter: _AuroraPainter(_c.value)),
+          ),
+        ),
+        if (widget.child != null) widget.child!,
+      ],
+    );
+  }
+}
+
+class _AuroraPainter extends CustomPainter {
+  _AuroraPainter(this.t);
+  final double t;
+
+  static const _blobs = [
+    (Color(0xFF1E4BFF), 0.18, 0.15, 0.75),
+    (Color(0xFF7B2FF7), 0.85, 0.20, 0.65),
+    (Color(0xFF00C2A8), 0.75, 0.90, 0.70),
+    (Color(0xFFFF3B8D), 0.10, 0.85, 0.55),
+    (Color(0xFF0091FF), 0.50, 0.55, 0.60),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = G.bg);
+    final d = math.max(size.width, size.height);
+    for (var i = 0; i < _blobs.length; i++) {
+      final (color, bx, by, r) = _blobs[i];
+      final a = 2 * math.pi * (t + i / _blobs.length);
+      final c = Offset(size.width * (bx + 0.08 * math.sin(a)), size.height * (by + 0.08 * math.cos(a * 1.3)));
+      final radius = d * r * 0.62;
+      canvas.drawRect(
+        Rect.fromCircle(center: c, radius: radius),
+        Paint()
+          ..shader = ui.Gradient.radial(
+            c,
+            radius,
+            [
+              for (final a in const [150, 70, 22, 0]) color.withAlpha(a),
+            ],
+            const [0.0, 0.4, 0.75, 1.0],
+          ),
+      );
+    }
+    // vignette for depth
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = ui.Gradient.radial(size.center(Offset.zero), d * 0.75, [
+          Colors.transparent,
+          Colors.black.withValues(alpha: 0.55),
+        ]),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_AuroraPainter old) => old.t != t;
+}
+
+// ---------------------------------------------------------------------------
+// Glass material
+// ---------------------------------------------------------------------------
+
+/// Frosted, refractive glass surface with a specular rim.
+class GlassPanel extends StatelessWidget {
+  const GlassPanel({
+    super.key,
+    required this.child,
+    this.radius = G.radius,
+    this.padding = EdgeInsets.zero,
+    this.blur = 28,
+    this.tint,
+    this.tintStrength = 0.0,
+    this.shadow = true,
+    this.frost = 1.0,
+  });
+
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry padding;
+  final double blur;
+  final Color? tint;
+  final double tintStrength;
+  final bool shadow;
+
+  /// Opacity multiplier of the white frost.
+  final double frost;
+
+  @override
+  Widget build(BuildContext context) {
+    final br = BorderRadius.circular(radius);
+    final t = tint;
+    Widget glass = ClipRSuperellipse(
+      borderRadius: br,
+      child: BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: CustomPaint(
+          foregroundPainter: _RimPainter(radius),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: t != null && tintStrength >= 0.5
+                  ? LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color.lerp(t, Colors.white, 0.18)!.withValues(alpha: tintStrength),
+                        t.withValues(alpha: tintStrength * 0.92),
+                      ],
+                    )
+                  : LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color.lerp(Colors.white.withValues(alpha: 0.17 * frost), t, tintStrength)!,
+                        Color.lerp(
+                          Colors.white.withValues(alpha: 0.06 * frost),
+                          t?.withValues(alpha: 0.5),
+                          tintStrength,
+                        )!,
+                        Color.lerp(Colors.white.withValues(alpha: 0.10 * frost), t, tintStrength)!,
+                      ],
+                      stops: const [0.0, 0.55, 1.0],
+                    ),
+            ),
+            child: Padding(padding: padding, child: child),
+          ),
+        ),
+      ),
+    );
+    if (shadow) {
+      glass = DecoratedBox(
+        decoration: ShapeDecoration(
+          shape: RoundedSuperellipseBorder(borderRadius: br),
+          shadows: [
+            BoxShadow(color: Colors.black.withValues(alpha: 0.28), blurRadius: 30, offset: const Offset(0, 14)),
+          ],
+        ),
+        child: glass,
+      );
+    }
+    return glass;
+  }
+}
+
+/// Specular highlight: bright top-left rim fading out, a faint lower rim and
+/// a soft sheen on the upper part of the surface.
+class _RimPainter extends CustomPainter {
+  _RimPainter(this.radius);
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final shape = RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(radius));
+    final path = shape.getOuterPath(rect.deflate(0.6));
+
+    final sheen = Paint()
+      ..shader = ui.Gradient.linear(rect.topCenter, Offset(rect.center.dx, rect.top + size.height * 0.45), [
+        Colors.white.withValues(alpha: 0.10),
+        Colors.white.withValues(alpha: 0.0),
+      ]);
+    canvas.drawPath(path, sheen);
+
+    final rim = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..shader = ui.Gradient.linear(
+        rect.topLeft,
+        rect.bottomRight,
+        [
+          Colors.white.withValues(alpha: 0.65),
+          Colors.white.withValues(alpha: 0.10),
+          Colors.white.withValues(alpha: 0.04),
+          Colors.white.withValues(alpha: 0.30),
+        ],
+        const [0.0, 0.35, 0.7, 1.0],
+      );
+    canvas.drawPath(path, rim);
+  }
+
+  @override
+  bool shouldRepaint(_RimPainter old) => old.radius != radius;
+}
+
+/// Springy press feedback shared by every glass control.
+class Pressable extends StatefulWidget {
+  const Pressable({super.key, required this.child, this.onTap, this.scale = 0.95, this.haptic = true});
+  final Widget child;
+  final VoidCallback? onTap;
+  final double scale;
+  final bool haptic;
+
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    return FocusableActionDetector(
+      enabled: enabled,
+      mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap?.call();
+            return null;
+          },
+        ),
+      },
+      child: Builder(
+        builder: (context) {
+          final focused = Focus.of(context).hasFocus;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: enabled ? (_) => setState(() => _down = true) : null,
+            onTapCancel: enabled ? () => setState(() => _down = false) : null,
+            onTapUp: enabled ? (_) => setState(() => _down = false) : null,
+            onTap: enabled
+                ? () {
+                    if (widget.haptic) HapticFeedback.selectionClick();
+                    widget.onTap!();
+                  }
+                : null,
+            child: AnimatedScale(
+              scale: _down ? widget.scale : (focused ? 1.03 : 1.0),
+              duration: Duration(milliseconds: _down ? 90 : 260),
+              curve: _down ? Curves.easeOut : Curves.elasticOut,
+              child: AnimatedOpacity(
+                opacity: enabled ? 1 : 0.45,
+                duration: const Duration(milliseconds: 150),
+                child: widget.child,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Capsule button. `prominent` = tinted with the accent colour.
+class GlassButton extends StatelessWidget {
+  const GlassButton({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onTap,
+    this.prominent = false,
+    this.color = G.accent,
+    this.expand = false,
+    this.height = 52,
+    this.busy = false,
+  });
+
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onTap;
+  final bool prominent;
+  final Color color;
+  final bool expand;
+  final double height;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Row(
+      mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (busy)
+          const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
+        else if (icon != null)
+          Icon(icon, size: 20, color: prominent ? Colors.white : G.label),
+        if (icon != null || busy) const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: G.headline.copyWith(color: prominent ? Colors.white : G.label, fontSize: 16),
+          ),
+        ),
+      ],
+    );
+    return Pressable(
+      onTap: busy ? null : onTap,
+      child: SizedBox(
+        height: height,
+        child: GlassPanel(
+          radius: height / 2,
+          blur: 20,
+          tint: prominent ? color : null,
+          tintStrength: prominent ? 0.78 : 0,
+          shadow: prominent,
+          padding: const EdgeInsets.symmetric(horizontal: 22),
+          child: Center(widthFactor: expand ? null : 1, child: content),
+        ),
+      ),
+    );
+  }
+}
+
+class GlassIconButton extends StatelessWidget {
+  const GlassIconButton({super.key, required this.icon, this.onTap, this.size = 44, this.tooltip, this.tint});
+  final IconData icon;
+  final VoidCallback? onTap;
+  final double size;
+  final String? tooltip;
+  final Color? tint;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Pressable(
+      onTap: onTap,
+      scale: 0.88,
+      child: SizedBox.square(
+        dimension: size,
+        child: GlassPanel(
+          radius: size / 2,
+          blur: 18,
+          shadow: false,
+          tint: tint,
+          tintStrength: tint == null ? 0 : 0.7,
+          child: Center(
+            child: Icon(icon, size: size * 0.46, color: G.label),
+          ),
+        ),
+      ),
+    );
+    return tooltip == null ? b : Tooltip(message: tooltip!, child: b);
+  }
+}
+
+/// Small coloured status capsule with a glowing dot.
+class StatusPill extends StatelessWidget {
+  const StatusPill({super.key, required this.label, required this.color});
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: ShapeDecoration(shape: const StadiumBorder(), color: color.withValues(alpha: 0.16)),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            boxShadow: [BoxShadow(color: color.withValues(alpha: 0.8), blurRadius: 8)],
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: G.caption.copyWith(color: color, fontWeight: FontWeight.w600),
+        ),
+      ],
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Grouped lists (Settings style)
+// ---------------------------------------------------------------------------
+
+class GlassSection extends StatelessWidget {
+  const GlassSection({super.key, this.header, this.footer, required this.children});
+  final String? header;
+  final String? footer;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) {
+        rows.add(
+          const Padding(
+            padding: EdgeInsets.only(left: 18),
+            child: Divider(height: 0.5, thickness: 0.5, color: G.separator),
+          ),
+        );
+      }
+      rows.add(children[i]);
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 26),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (header != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text(header!.toUpperCase(), style: G.sectionHeader),
+            ),
+          GlassPanel(radius: 26, shadow: false, child: Column(children: rows)),
+          if (footer != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Text(
+                footer!,
+                style: G.caption.copyWith(color: G.tertiary, fontWeight: FontWeight.w400),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class GlassRow extends StatelessWidget {
+  const GlassRow({super.key, this.icon, this.iconColor, required this.title, this.subtitle, this.trailing, this.onTap});
+  final IconData? icon;
+  final Color? iconColor;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+      child: Row(
+        children: [
+          if (icon != null) ...[
+            Container(
+              width: 30,
+              height: 30,
+              decoration: ShapeDecoration(
+                shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(9)),
+                color: iconColor ?? G.accent,
+              ),
+              child: Icon(icon, size: 18, color: Colors.white),
+            ),
+            const SizedBox(width: 14),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: G.body),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(subtitle!, style: G.caption.copyWith(fontWeight: FontWeight.w400)),
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+          if (onTap != null && trailing == null) const Icon(Icons.chevron_right_rounded, color: G.tertiary),
+        ],
+      ),
+    );
+    return onTap == null ? row : Pressable(onTap: onTap, scale: 0.98, child: row);
+  }
+}
+
+class GlassSwitch extends StatelessWidget {
+  const GlassSwitch({super.key, required this.value, required this.onChanged});
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => CupertinoSwitch(value: value, onChanged: onChanged, activeTrackColor: G.green);
+}
+
+class GlassSlider extends StatelessWidget {
+  const GlassSlider({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.min = 0,
+    this.max = 1,
+    this.divisions,
+  });
+  final double value;
+  final ValueChanged<double> onChanged;
+  final double min;
+  final double max;
+  final int? divisions;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+    child: SizedBox(
+      width: double.infinity,
+      child: CupertinoSlider(
+        value: value.clamp(min, max),
+        min: min,
+        max: max,
+        divisions: divisions,
+        activeColor: G.accent,
+        onChanged: onChanged,
+      ),
+    ),
+  );
+}
+
+/// Segmented control with a sliding glass thumb.
+class GlassSegmented<T> extends StatelessWidget {
+  const GlassSegmented({
+    super.key,
+    required this.value,
+    required this.values,
+    required this.label,
+    required this.onChanged,
+  });
+  final T value;
+  final List<T> values;
+  final String Function(T) label;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final index = math.max(0, values.indexOf(value));
+    return Container(
+      height: 38,
+      padding: const EdgeInsets.all(3),
+      decoration: ShapeDecoration(
+        shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(12)),
+        color: Colors.black.withValues(alpha: 0.28),
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final w = box.maxWidth / values.length;
+          return Stack(
+            children: [
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutBack,
+                left: w * index,
+                top: 0,
+                bottom: 0,
+                width: w,
+                child: const GlassPanel(radius: 10, blur: 0, shadow: false, frost: 1.8, child: SizedBox.expand()),
+              ),
+              Row(
+                children: [
+                  for (final v in values)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          onChanged(v);
+                        },
+                        child: Center(
+                          child: Text(
+                            label(v),
+                            style: G.caption.copyWith(
+                              fontSize: 13.5,
+                              color: v == value ? G.label : G.secondary,
+                              fontWeight: v == value ? FontWeight.w600 : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class GlassTextField extends StatelessWidget {
+  const GlassTextField({
+    super.key,
+    required this.controller,
+    required this.label,
+    this.hint,
+    this.icon,
+    this.keyboardType,
+    this.validator,
+    this.enabled = true,
+    this.maxLength,
+    this.big = false,
+    this.helper,
+    this.onChanged,
+    this.obscure = false,
+    this.autofocus = false,
+  });
+
+  final TextEditingController controller;
+  final String label;
+  final String? hint;
+  final IconData? icon;
+  final TextInputType? keyboardType;
+  final String? Function(String?)? validator;
+  final bool enabled;
+  final int? maxLength;
+  final bool big;
+  final String? helper;
+  final ValueChanged<String>? onChanged;
+  final bool obscure;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+    );
+    return TextFormField(
+      controller: controller,
+      enabled: enabled,
+      keyboardType: keyboardType,
+      validator: validator,
+      maxLength: maxLength,
+      onChanged: onChanged,
+      obscureText: obscure,
+      autofocus: autofocus,
+      cursorColor: G.accent,
+      style: big
+          ? G.title.copyWith(fontSize: 26, letterSpacing: 8, fontFeatures: const [FontFeature.tabularFigures()])
+          : G.body,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        helperText: helper,
+        counterText: '',
+        labelStyle: G.callout,
+        floatingLabelStyle: G.caption.copyWith(color: G.accent),
+        hintStyle: G.body.copyWith(color: G.tertiary),
+        helperStyle: G.caption.copyWith(color: G.tertiary, fontWeight: FontWeight.w400),
+        errorStyle: G.caption.copyWith(color: G.red),
+        prefixIcon: icon == null ? null : Icon(icon, color: G.secondary),
+        filled: true,
+        fillColor: Colors.white.withValues(alpha: 0.07),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+        border: border,
+        enabledBorder: border,
+        disabledBorder: border,
+        focusedBorder: border.copyWith(borderSide: const BorderSide(color: G.accent, width: 1.5)),
+        errorBorder: border.copyWith(borderSide: const BorderSide(color: G.red)),
+        focusedErrorBorder: border.copyWith(borderSide: const BorderSide(color: G.red, width: 1.5)),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Page chrome
+// ---------------------------------------------------------------------------
+
+/// Page with a floating glass navigation bar and a large title, over the
+/// aurora backdrop.
+class GlassPage extends StatelessWidget {
+  const GlassPage({
+    super.key,
+    required this.title,
+    required this.children,
+    this.actions = const [],
+    this.showBack = true,
+    this.maxWidth = 760,
+    this.floating,
+    this.subtitle,
+  });
+
+  final String title;
+  final String? subtitle;
+  final List<Widget> children;
+  final List<Widget> actions;
+  final bool showBack;
+  final double maxWidth;
+  final Widget? floating;
+
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    final canPop = showBack && Navigator.of(context).canPop();
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Stack(
+        children: [
+          CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(child: SizedBox(height: top + 74)),
+              SliverToBoxAdapter(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxWidth),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(22, 6, 22, 22),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(width: double.infinity),
+                          Text(title, style: G.largeTitle),
+                          if (subtitle != null) ...[const SizedBox(height: 6), Text(subtitle!, style: G.callout)],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxWidth),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+                    ),
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 120)),
+            ],
+          ),
+          // floating glass controls
+          Positioned(
+            top: top + 14,
+            left: 16,
+            right: 16,
+            child: Row(
+              children: [
+                if (canPop)
+                  GlassIconButton(
+                    icon: Icons.arrow_back_ios_new_rounded,
+                    tooltip: 'Retour',
+                    onTap: () => Navigator.of(context).maybePop(),
+                  ),
+                const Spacer(),
+                ...actions.expand((a) => [a, const SizedBox(width: 10)]).toList()..removeLastOrNull(),
+              ],
+            ),
+          ),
+          if (floating != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: MediaQuery.paddingOf(context).bottom + 24,
+              child: Center(child: floating!),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+extension<T> on List<T> {
+  void removeLastOrNull() {
+    if (isNotEmpty) removeLast();
+  }
+}
+
+/// Glass alert dialog.
+Future<T?> showGlassDialog<T>({
+  required BuildContext context,
+  required String title,
+  Widget? content,
+  required List<Widget> Function(BuildContext ctx) actions,
+  bool dismissible = true,
+}) {
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: dismissible,
+    barrierLabel: title,
+    barrierColor: Colors.black.withValues(alpha: 0.35),
+    transitionDuration: const Duration(milliseconds: 320),
+    transitionBuilder: (ctx, anim, _, child) {
+      final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutBack, reverseCurve: Curves.easeIn);
+      return FadeTransition(
+        opacity: anim,
+        child: ScaleTransition(scale: Tween(begin: 0.9, end: 1.0).animate(curved), child: child),
+      );
+    },
+    pageBuilder: (ctx, _, _) => Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Material(
+            type: MaterialType.transparency,
+            child: GlassPanel(
+              radius: 34,
+              blur: 40,
+              padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(title, style: G.title.copyWith(fontSize: 20), textAlign: TextAlign.center),
+                  if (content != null) ...[const SizedBox(height: 14), content],
+                  const SizedBox(height: 22),
+                  Row(
+                    children: actions(ctx).expand((w) => [Expanded(child: w), const SizedBox(width: 10)]).toList()
+                      ..removeLast(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Glass bottom sheet with actions (stream menu, etc.).
+Future<T?> showGlassSheet<T>({required BuildContext context, required Widget Function(BuildContext) builder}) {
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'menu',
+    barrierColor: Colors.black.withValues(alpha: 0.3),
+    transitionDuration: const Duration(milliseconds: 380),
+    transitionBuilder: (ctx, anim, _, child) {
+      final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+      return SlideTransition(
+        position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(curved),
+        child: child,
+      );
+    },
+    pageBuilder: (ctx, _, _) => Align(
+      alignment: Alignment.bottomCenter,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: 520, maxHeight: MediaQuery.sizeOf(ctx).height * 0.9),
+            child: Material(
+              type: MaterialType.transparency,
+              child: GlassPanel(
+                radius: 36,
+                blur: 40,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: SingleChildScrollView(child: builder(ctx)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+void showGlassToast(BuildContext context, String message, {IconData icon = Icons.check_circle_rounded}) {
+  final overlay = Overlay.of(context);
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (ctx) => _Toast(message: message, icon: icon, onDone: () => entry.remove()),
+  );
+  overlay.insert(entry);
+}
+
+class _Toast extends StatefulWidget {
+  const _Toast({required this.message, required this.icon, required this.onDone});
+  final String message;
+  final IconData icon;
+  final VoidCallback onDone;
+
+  @override
+  State<_Toast> createState() => _ToastState();
+}
+
+class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 420))
+    ..forward();
+
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(const Duration(milliseconds: 2600), () async {
+      if (!mounted) return;
+      await _c.reverse();
+      widget.onDone();
+    });
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final anim = CurvedAnimation(parent: _c, curve: Curves.easeOutBack, reverseCurve: Curves.easeIn);
+    return Positioned(
+      top: MediaQuery.paddingOf(context).top + 16,
+      left: 0,
+      right: 0,
+      child: IgnorePointer(
+        child: Center(
+          child: FadeTransition(
+            opacity: _c,
+            child: SlideTransition(
+              position: Tween(begin: const Offset(0, -0.8), end: Offset.zero).animate(anim),
+              child: GlassPanel(
+                radius: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(widget.icon, color: G.green, size: 20),
+                    const SizedBox(width: 10),
+                    Text(widget.message, style: G.body.copyWith(fontSize: 15)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -8,6 +8,7 @@
 #include <chiaki/discovery.h>
 #include <chiaki/discoveryservice.h>
 #include <chiaki/regist.h>
+#include <chiaki/remote/holepunch.h>
 #include <chiaki/thread.h>
 #include <chiaki/time.h>
 
@@ -735,6 +736,29 @@ static void session_event_cb(ChiakiEvent *event, void *user)
 			pb_emit(PB_EVENT_SESSION, pbj_finish(&j));
 			break;
 		}
+		case CHIAKI_EVENT_HOLEPUNCH:
+			pb_emit_session("{\"type\":\"holepunch\",\"finished\":%s}",
+					event->data_holepunch.finished ? "true" : "false");
+			break;
+		case CHIAKI_EVENT_REGIST:
+		{
+			// Automatic registration done during a PSN session: keep the keys
+			// so the console can also be used on the local network.
+			ChiakiRegisteredHost *h = &event->host;
+			PBJson j;
+			pbj_init(&j);
+			pbj_begin_obj(&j);
+			pbj_str(&j, "type", "regist");
+			pbj_int(&j, "target", (long long)h->target);
+			pbj_bool(&j, "ps5", chiaki_target_is_ps5(h->target));
+			pbj_str(&j, "nickname", h->server_nickname);
+			pbj_hex(&j, "mac", h->server_mac, sizeof(h->server_mac));
+			pbj_hex(&j, "regist_key", (const uint8_t *)h->rp_regist_key, sizeof(h->rp_regist_key));
+			pbj_hex(&j, "morning", h->rp_key, sizeof(h->rp_key));
+			pbj_end_obj(&j);
+			pb_emit(PB_EVENT_SESSION, pbj_finish(&j));
+			break;
+		}
 		case CHIAKI_EVENT_LED_COLOR:
 			pb_emit_session("{\"type\":\"led\",\"r\":%d,\"g\":%d,\"b\":%d}",
 					event->led_state[0], event->led_state[1], event->led_state[2]);
@@ -744,20 +768,189 @@ static void session_event_cb(ChiakiEvent *event, void *user)
 	}
 }
 
+/* Remote Play through PSN: the hole punching handshake runs on its own
+ * thread because it involves several round trips to Sony's servers. */
+static bool g_session_started = false;
+static ChiakiThread g_psn_thread;
+static bool g_psn_thread_active = false;
+static volatile bool g_psn_cancel = false;
+static ChiakiHolepunchSession g_psn_hp = NULL;
+static uint8_t g_psn_duid[32];
+static bool g_psn_ps5 = false;
+
 static void session_teardown_locked(void)
 {
+	if(g_psn_thread_active)
+	{
+		g_psn_cancel = true;
+		if(g_psn_hp)
+			chiaki_holepunch_main_thread_cancel(g_psn_hp, true);
+		chiaki_thread_join(&g_psn_thread, NULL);
+		g_psn_thread_active = false;
+	}
 	if(!g_session_active)
 		return;
 	chiaki_mutex_lock(&g_input_mutex);
 	g_session_connected = false; // stop pushing controller state
 	chiaki_mutex_unlock(&g_input_mutex);
-	chiaki_session_stop(&g_session);
-	chiaki_session_join(&g_session);
-	chiaki_session_fini(&g_session);
+	if(g_session_started)
+	{
+		chiaki_session_stop(&g_session);
+		chiaki_session_join(&g_session);
+	}
+	chiaki_session_fini(&g_session); // also releases the holepunch session
+	g_psn_hp = NULL;
 	g_session_active = false;
+	g_session_started = false;
 	g_session_connected = false;
 	pb_video_stop();
 	pb_audio_stop();
+}
+
+static void psn_quit(const char *message)
+{
+	PBJson j;
+	pbj_init(&j);
+	pbj_begin_obj(&j);
+	pbj_str(&j, "type", "quit");
+	pbj_int(&j, "reason", -1);
+	pbj_str(&j, "reason_str", message);
+	pbj_str(&j, "remote_str", NULL);
+	pbj_bool(&j, "error", true);
+	pbj_end_obj(&j);
+	pb_emit(PB_EVENT_SESSION, pbj_finish(&j));
+}
+
+static void psn_progress(const char *step)
+{
+	PBJson j;
+	pbj_init(&j);
+	pbj_begin_obj(&j);
+	pbj_str(&j, "type", "psn_progress");
+	pbj_str(&j, "step", step);
+	pbj_end_obj(&j);
+	pb_emit(PB_EVENT_SESSION, pbj_finish(&j));
+}
+
+static void stats_reset(void);
+
+static void *psn_connect_thread(void *user)
+{
+	(void)user;
+	ChiakiHolepunchSession hp = g_psn_hp;
+	ChiakiHolepunchConsoleType type = g_psn_ps5 ? CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5 : CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4;
+
+	psn_progress("upnp");
+	ChiakiErrorCode err = chiaki_holepunch_upnp_discover(hp);
+	if(err != CHIAKI_ERR_SUCCESS)
+		CHIAKI_LOGW(&pb_log, "UPnP discovery failed (%s), continuing", chiaki_error_string(err));
+	if(g_psn_cancel)
+		return NULL;
+
+	psn_progress("session");
+	err = chiaki_holepunch_session_create(hp);
+	if(err == CHIAKI_ERR_SUCCESS && !g_psn_cancel)
+		err = holepunch_session_create_offer(hp);
+	if(err == CHIAKI_ERR_SUCCESS && !g_psn_cancel)
+	{
+		psn_progress("console");
+		err = chiaki_holepunch_session_start(hp, g_psn_duid, type);
+	}
+	if(err == CHIAKI_ERR_SUCCESS && !g_psn_cancel)
+	{
+		psn_progress("punch");
+		err = chiaki_holepunch_session_punch_hole(hp, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
+	}
+	if(g_psn_cancel)
+		return NULL;
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		CHIAKI_LOGE(&pb_log, "PSN connection failed: %s", chiaki_error_string(err));
+		psn_quit("PSN Connection Failed");
+		return NULL;
+	}
+
+	psn_progress("stream");
+	stats_reset();
+	err = chiaki_session_start(&g_session);
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		CHIAKI_LOGE(&pb_log, "Session start failed: %s", chiaki_error_string(err));
+		psn_quit("Session start failed");
+		return NULL;
+	}
+	g_session_started = true;
+	return NULL;
+}
+
+/* ---- console list of the PSN account ---- */
+
+static ChiakiThread g_psn_list_thread;
+static bool g_psn_list_active = false;
+
+static void psn_list_append(PBJson *j, const char *token, ChiakiHolepunchConsoleType type, ChiakiErrorCode *err_out)
+{
+	ChiakiHolepunchDeviceInfo *devices = NULL;
+	size_t count = 0;
+	ChiakiErrorCode err = chiaki_holepunch_list_devices(token, type, &devices, &count, &pb_log);
+	if(err != CHIAKI_ERR_SUCCESS)
+	{
+		*err_out = err;
+		return;
+	}
+	for(size_t i = 0; i < count; i++)
+	{
+		char name[sizeof(devices[i].device_name) + 1];
+		memcpy(name, devices[i].device_name, sizeof(devices[i].device_name));
+		name[sizeof(devices[i].device_name)] = '\0';
+		pbj_begin_obj(j);
+		pbj_str(j, "name", name);
+		pbj_hex(j, "duid", devices[i].device_uid, sizeof(devices[i].device_uid));
+		pbj_bool(j, "ps5", type == CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5);
+		pbj_bool(j, "remoteplay", devices[i].remoteplay_enabled);
+		pbj_end_obj(j);
+	}
+	chiaki_holepunch_free_device_list(&devices);
+}
+
+static void *psn_list_thread(void *user)
+{
+	char *token = user;
+	ChiakiErrorCode e5 = CHIAKI_ERR_SUCCESS, e4 = CHIAKI_ERR_SUCCESS;
+	PBJson j;
+	pbj_init(&j);
+	pbj_begin_obj(&j);
+	pbj_str(&j, "type", "devices");
+	pbj_begin_arr(&j, "devices");
+	psn_list_append(&j, token, CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS5, &e5);
+	psn_list_append(&j, token, CHIAKI_HOLEPUNCH_CONSOLE_TYPE_PS4, &e4);
+	pbj_end_arr(&j);
+	if(e5 != CHIAKI_ERR_SUCCESS && e4 != CHIAKI_ERR_SUCCESS)
+		pbj_str(&j, "error", chiaki_error_string(e5));
+	pbj_end_obj(&j);
+	pb_emit(PB_EVENT_PSN, pbj_finish(&j));
+	free(token);
+	return NULL;
+}
+
+PB_API int32_t pb_psn_list_devices(const char *psn_token)
+{
+	if(!psn_token || !*psn_token)
+		return CHIAKI_ERR_INVALID_DATA;
+	chiaki_mutex_lock(&g_api_mutex);
+	if(g_psn_list_active)
+	{
+		chiaki_thread_join(&g_psn_list_thread, NULL);
+		g_psn_list_active = false;
+	}
+	char *token = strdup(psn_token);
+	ChiakiErrorCode err = chiaki_thread_create(&g_psn_list_thread, psn_list_thread, token);
+	if(err == CHIAKI_ERR_SUCCESS)
+		g_psn_list_active = true;
+	else
+		free(token);
+	chiaki_mutex_unlock(&g_api_mutex);
+	return err;
 }
 
 static ChiakiVideoResolutionPreset preset_for_height(int32_t height)
@@ -773,7 +966,7 @@ static ChiakiVideoResolutionPreset preset_for_height(int32_t height)
 
 PB_API int32_t pb_session_start(const PBSessionConfig *config)
 {
-	if(!config || !config->host)
+	if(!config || (!config->host && !config->use_psn) || (config->use_psn && !config->psn_token))
 		return CHIAKI_ERR_INVALID_DATA;
 	static bool stats_mutex_init = false;
 	if(!stats_mutex_init)
@@ -789,7 +982,7 @@ PB_API int32_t pb_session_start(const PBSessionConfig *config)
 	ChiakiConnectInfo info;
 	memset(&info, 0, sizeof(info));
 	info.ps5 = config->ps5 != 0;
-	info.host = config->host;
+	info.host = config->host ? config->host : "";
 	memcpy(info.regist_key, config->regist_key, sizeof(info.regist_key));
 	memcpy(info.morning, config->morning, sizeof(info.morning));
 	memcpy(info.psn_account_id, config->psn_account_id, sizeof(info.psn_account_id));
@@ -833,10 +1026,23 @@ PB_API int32_t pb_session_start(const PBSessionConfig *config)
 			CHIAKI_LOGW(&pb_log, "Audio output unavailable, continuing without sound");
 	}
 
+	if(config->use_psn)
+	{
+		g_psn_hp = chiaki_holepunch_session_init(config->psn_token, &pb_log);
+		if(!g_psn_hp)
+		{
+			CHIAKI_LOGE(&pb_log, "Failed to initialise the PSN connection");
+			err = CHIAKI_ERR_MEMORY;
+			goto error_av;
+		}
+		info.holepunch_session = g_psn_hp;
+	}
+
 	err = chiaki_session_init(&g_session, &info, &pb_log);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		CHIAKI_LOGE(&pb_log, "Session init failed: %s", chiaki_error_string(err));
+		g_psn_hp = NULL;
 		goto error_av;
 	}
 	chiaki_session_set_event_cb(&g_session, session_event_cb, NULL);
@@ -845,8 +1051,29 @@ PB_API int32_t pb_session_start(const PBSessionConfig *config)
 	pb_audio_get_sink(&sink);
 	chiaki_session_set_audio_sink(&g_session, &sink);
 
-	stats_reset();
 	g_session_connected = false;
+	if(config->use_psn)
+	{
+		memcpy(g_psn_duid, config->duid, sizeof(g_psn_duid));
+		g_psn_ps5 = info.ps5;
+		g_psn_cancel = false;
+		g_session_active = true;
+		g_session_started = false;
+		err = chiaki_thread_create(&g_psn_thread, psn_connect_thread, NULL);
+		if(err != CHIAKI_ERR_SUCCESS)
+		{
+			chiaki_session_fini(&g_session);
+			g_session_active = false;
+			g_psn_hp = NULL;
+			goto error_av;
+		}
+		g_psn_thread_active = true;
+		chiaki_mutex_unlock(&g_api_mutex);
+		CHIAKI_LOGI(&pb_log, "Connecting through PlayStation Network…");
+		return CHIAKI_ERR_SUCCESS;
+	}
+
+	stats_reset();
 	err = chiaki_session_start(&g_session);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
@@ -855,6 +1082,7 @@ PB_API int32_t pb_session_start(const PBSessionConfig *config)
 		goto error_av;
 	}
 	g_session_active = true;
+	g_session_started = true;
 	chiaki_mutex_unlock(&g_api_mutex);
 	CHIAKI_LOGI(&pb_log, "Session started: %ux%u@%u, %u kbps, codec %d",
 			info.video_profile.width, info.video_profile.height, info.video_profile.max_fps,

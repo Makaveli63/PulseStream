@@ -14,20 +14,21 @@ class RegisteredConsole {
     required this.registKeyHex,
     required this.morningHex,
     this.manualHost = false,
+    this.duidHex,
     DateTime? registeredAt,
   }) : registeredAt = registeredAt ?? DateTime.now();
 
   factory RegisteredConsole.fromJson(Map<String, dynamic> j) => RegisteredConsole(
-        mac: j['mac'] as String,
-        nickname: j['nickname'] as String? ?? 'PlayStation',
-        host: j['host'] as String? ?? '',
-        ps5: j['ps5'] as bool? ?? true,
-        target: j['target'] as int? ?? 0,
-        registKeyHex: j['regist_key'] as String,
-        morningHex: j['morning'] as String,
-        manualHost: j['manual_host'] as bool? ?? false,
-        registeredAt: DateTime.tryParse(j['registered_at'] as String? ?? ''),
-      );
+    mac: j['mac'] as String,
+    nickname: j['nickname'] as String? ?? 'PlayStation',
+    host: j['host'] as String? ?? '',
+    ps5: j['ps5'] as bool? ?? true,
+    target: j['target'] as int? ?? 0,
+    registKeyHex: j['regist_key'] as String,
+    morningHex: j['morning'] as String,
+    manualHost: j['manual_host'] as bool? ?? false,
+    registeredAt: DateTime.tryParse(j['registered_at'] as String? ?? ''),
+  );
 
   /// Console MAC address in hex, matches the discovery "host-id".
   final String mac;
@@ -43,20 +44,23 @@ class RegisteredConsole {
   /// When true the host is a user-provided address (other network / internet)
   /// that is probed by unicast discovery.
   bool manualHost;
+
+  /// PSN device id: lets the console be reached over the Internet.
+  String? duidHex;
   final DateTime registeredAt;
 
   Uint8List get registKey => hexToBytes(registKeyHex);
   Uint8List get morning => hexToBytes(morningHex);
 
   Map<String, dynamic> toJson() => {
-        'mac': mac,
-        'nickname': nickname,
-        'host': host,
-        'ps5': ps5,
-        'target': target,
-        'regist_key': registKeyHex,
-        'morning': morningHex,
-        'manual_host': manualHost,
-        'registered_at': registeredAt.toIso8601String(),
-      };
+    'mac': mac,
+    'nickname': nickname,
+    'host': host,
+    'ps5': ps5,
+    'target': target,
+    'regist_key': registKeyHex,
+    'morning': morningHex,
+    'manual_host': manualHost,
+    'registered_at': registeredAt.toIso8601String(),
+  };
 }

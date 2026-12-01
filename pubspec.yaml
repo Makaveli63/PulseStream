@@ -38,6 +38,9 @@ dependencies:
   shared_preferences: ^2.5.6
   playbridge_core:
     path: packages/playbridge_core
+  cupertino_ui: ^1.1.7
+  webview_flutter: ^4.14.1
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

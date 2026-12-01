@@ -113,6 +113,26 @@ class LogLine {
 
 enum VideoCodec { h264, h265, h265Hdr }
 
+/// Console attached to the PSN account (Remote Play over the Internet).
+class PsnDevice {
+  PsnDevice.fromJson(Map<String, dynamic> j)
+      : name = j['name'] as String? ?? 'PlayStation',
+        duidHex = j['duid'] as String? ?? '',
+        ps5 = j['ps5'] as bool? ?? true,
+        remotePlayEnabled = j['remoteplay'] as bool? ?? true;
+
+  final String name;
+  final String duidHex;
+  final bool ps5;
+  final bool remotePlayEnabled;
+}
+
+class PsnDeviceList {
+  PsnDeviceList(this.devices, this.error);
+  final List<PsnDevice> devices;
+  final String? error;
+}
+
 class SessionConfig {
   const SessionConfig({
     required this.host,
@@ -129,7 +149,32 @@ class SessionConfig {
     this.hardwareDecode = true,
     this.audio = true,
     this.audioBufferMs = 60,
+    this.psnToken,
+    this.duid,
   });
+
+  /// Connect through PlayStation Network instead of the local network.
+  SessionConfig.psn({
+    required this.psnToken,
+    required Uint8List this.duid,
+    required this.ps5,
+    required this.psnAccountId,
+    this.width = 1280,
+    this.height = 720,
+    this.fps = 60,
+    this.bitrateKbps = 0,
+    this.codec = VideoCodec.h264,
+    this.dualSense = true,
+    this.hardwareDecode = true,
+    this.audio = true,
+    this.audioBufferMs = 80,
+  })  : host = '',
+        registKey = Uint8List(16),
+        morning = Uint8List(16);
+
+  final String? psnToken;
+  final Uint8List? duid;
+  bool get viaPsn => psnToken != null && duid != null;
 
   final String host;
   final bool ps5;
@@ -174,6 +219,10 @@ class PlayBridgeCore {
   final _discovery = StreamController<List<DiscoveredHost>>.broadcast();
   final _regist = StreamController<RegistResult>.broadcast();
   final _session = StreamController<SessionEvent>.broadcast();
+  final _psn = StreamController<PsnDeviceList>.broadcast();
+
+  /// Answers to [listPsnDevices].
+  Stream<PsnDeviceList> get psnDevices => _psn.stream;
 
   Stream<LogLine> get logs => _logs.stream;
 
@@ -230,6 +279,13 @@ class PlayBridgeCore {
           _channel.invokeMethod('rumble', {'left': ev.get<int>('left') ?? 0, 'right': ev.get<int>('right') ?? 0});
         }
         _session.add(ev);
+      case 4:
+        _psn.add(PsnDeviceList(
+          (data['devices'] as List? ?? const [])
+              .map((d) => PsnDevice.fromJson(d as Map<String, dynamic>))
+              .toList(),
+          data['error'] as String?,
+        ));
     }
   }
 
@@ -278,6 +334,13 @@ class PlayBridgeCore {
 
   void cancelRegistration() => _b.registCancel();
 
+  // ---------------------------------------------------------------------- PSN
+
+  /// Asks PSN for the account's consoles; the answer arrives on [psnDevices].
+  void listPsnDevices(String accessToken) => using((arena) {
+        _check(_b.psnListDevices(accessToken.toNativeUtf8(allocator: arena)));
+      });
+
   // ------------------------------------------------------------------ session
 
   void startSession(SessionConfig c) => using((arena) {
@@ -302,6 +365,17 @@ class PlayBridgeCore {
         cfg.ref.audioEnabled = c.audio ? 1 : 0;
         cfg.ref.audioBufferMs = c.audioBufferMs;
         cfg.ref.packetLossMax = 0;
+        final duid = c.duid;
+        if (c.viaPsn && duid != null) {
+          cfg.ref.psnToken = c.psnToken!.toNativeUtf8(allocator: arena);
+          for (var i = 0; i < 32; i++) {
+            cfg.ref.duid[i] = i < duid.length ? duid[i] : 0;
+          }
+          cfg.ref.usePsn = 1;
+        } else {
+          cfg.ref.psnToken = nullptr;
+          cfg.ref.usePsn = 0;
+        }
         _check(_b.sessionStart(cfg));
       });
 

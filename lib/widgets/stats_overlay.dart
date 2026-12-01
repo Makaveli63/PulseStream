@@ -2,24 +2,49 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:playbridge_core/playbridge_core.dart';
 
+import '../ui/glass.dart';
+
 class StatsOverlay extends StatelessWidget {
   const StatsOverlay({super.key, required this.stats});
 
   final StreamStats stats;
 
+  Widget _item(String label, String value, {Color? color}) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 10),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: G.headline.copyWith(
+            fontSize: 15,
+            color: color ?? G.label,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        Text(label, style: G.caption.copyWith(fontSize: 10.5, color: G.tertiary)),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
-    const style = TextStyle(fontFamily: 'monospace', fontSize: 12, color: Colors.white, height: 1.4);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
-      child: Text(
-        'Vidéo   ${stats.width}x${stats.height} @ ${stats.fps.toStringAsFixed(0)} i/s\n'
-        'Débit   ${stats.bitrateMbps.toStringAsFixed(1)} Mb/s\n'
-        'RTT     ${stats.rttMs.toStringAsFixed(0)} ms\n'
-        'Audio   ${stats.audioLatencyMs.toStringAsFixed(0)} ms\n'
-        'Perdues ${stats.framesLost}',
-        style: style,
+    final rttColor = stats.rttMs < 30 ? G.green : (stats.rttMs < 70 ? G.orange : G.red);
+    return GlassPanel(
+      radius: 22,
+      blur: 16,
+      shadow: false,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _item('RÉSOLUTION', '${stats.height}p'),
+          _item('IMAGES/S', stats.fps.toStringAsFixed(0)),
+          _item('DÉBIT', '${stats.bitrateMbps.toStringAsFixed(1)} Mb/s'),
+          _item('LATENCE', '${stats.rttMs.toStringAsFixed(0)} ms', color: rttColor),
+          _item('AUDIO', '${stats.audioLatencyMs.toStringAsFixed(0)} ms'),
+          _item('PERDUES', '${stats.framesLost}', color: stats.framesLost > 0 ? G.orange : null),
+        ],
       ),
     );
   }

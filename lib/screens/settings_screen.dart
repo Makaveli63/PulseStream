@@ -2,10 +2,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:playbridge_core/playbridge_core.dart';
 
-import '../app.dart';
 import '../models/settings.dart';
 import '../services/app_state.dart';
+import '../ui/glass.dart';
 import '../util/bytes.dart';
+import '../widgets/psn_account_card.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -37,226 +38,227 @@ class _SettingsScreenState extends State<SettingsScreen> {
     state.saveSettings();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final bitrate = s.effectiveBitrate;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Réglages')),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.only(bottom: 40),
-            children: [
-              const _Header('Vidéo'),
-              _Segmented<Resolution>(
-                title: 'Résolution',
-                subtitle: '1080p nécessite une PS5 ou une PS4 Pro',
-                value: s.resolution,
-                values: Resolution.values,
-                label: (r) => r.label,
-                onChanged: (r) => _update(() {
-                  s.resolution = r;
-                  s.bitrateKbps = 0;
-                }),
-              ),
-              _Segmented<int>(
-                title: 'Images par seconde',
-                value: s.fps,
-                values: const [30, 60],
-                label: (v) => '$v fps',
-                onChanged: (v) => _update(() => s.fps = v),
-              ),
-              ListTile(
-                title: const Text('Débit vidéo'),
-                subtitle: Text('${(bitrate / 1000).toStringAsFixed(1)} Mb/s'
-                    '${s.bitrateKbps == 0 ? ' (par défaut)' : ''}'),
-                trailing: s.bitrateKbps == 0
-                    ? null
-                    : TextButton(onPressed: () => _update(() => s.bitrateKbps = 0), child: const Text('Défaut')),
-              ),
-              Slider(
-                min: 1000,
-                max: 50000,
-                divisions: 49,
-                value: bitrate.toDouble().clamp(1000, 50000),
-                label: '${(bitrate / 1000).toStringAsFixed(0)} Mb/s',
-                onChanged: (v) => _update(() => s.bitrateKbps = v.round()),
-              ),
-              _Segmented<VideoCodec>(
-                title: 'Codec',
-                subtitle: 'H.265 (HEVC) : meilleure qualité à débit égal, PS5 uniquement',
-                value: s.codec == VideoCodec.h265Hdr ? VideoCodec.h265 : s.codec,
-                values: const [VideoCodec.h264, VideoCodec.h265],
-                label: (c) => c == VideoCodec.h264 ? 'H.264' : 'H.265',
-                onChanged: (c) => _update(() => s.codec = c),
-              ),
-              SwitchListTile(
-                title: const Text('Décodage matériel'),
-                subtitle: const Text('D3D11VA / VAAPI sur PC (toujours actif sur Android)'),
-                value: s.hardwareDecode,
-                onChanged: (v) => _update(() => s.hardwareDecode = v),
-              ),
-              SwitchListTile(
-                title: const Text('Étirer l\'image'),
-                subtitle: const Text('Remplit l\'écran au lieu de conserver le format 16:9'),
-                value: s.stretch,
-                onChanged: (v) => _update(() => s.stretch = v),
-              ),
-              SwitchListTile(
-                title: const Text('Afficher les statistiques'),
-                subtitle: const Text('Débit, images/s, latence réseau'),
-                value: s.showStats,
-                onChanged: (v) => _update(() => s.showStats = v),
-              ),
-              const _Header('Audio'),
-              SwitchListTile(
-                title: const Text('Son'),
-                value: s.audioEnabled,
-                onChanged: (v) => _update(() => s.audioEnabled = v),
-              ),
-              ListTile(title: const Text('Volume'), trailing: Text('${(s.volume * 100).round()} %')),
-              Slider(value: s.volume, onChanged: (v) => _update(() => s.volume = v)),
-              ListTile(
-                title: const Text('Tampon audio'),
-                subtitle: const Text('Plus bas = moins de latence, plus haut = moins de coupures'),
-                trailing: Text('${s.audioBufferMs} ms'),
-              ),
-              Slider(
-                min: 20,
-                max: 200,
-                divisions: 18,
-                value: s.audioBufferMs.toDouble(),
-                onChanged: (v) => _update(() => s.audioBufferMs = v.round()),
-              ),
-              const _Header('Commandes'),
-              _Segmented<bool?>(
-                title: 'Commandes tactiles',
-                value: s.touchControls,
-                values: const [null, true, false],
-                label: (v) => v == null ? 'Auto' : (v ? 'Oui' : 'Non'),
-                onChanged: (v) => _update(() => s.touchControls = v),
-              ),
-              ListTile(
-                title: const Text('Opacité des commandes tactiles'),
-                trailing: Text('${(s.touchOpacity * 100).round()} %'),
-              ),
-              Slider(min: 0.15, max: 1, value: s.touchOpacity, onChanged: (v) => _update(() => s.touchOpacity = v)),
-              SwitchListTile(
-                title: const Text('Vibrations de la manette'),
-                value: s.rumble,
-                onChanged: (v) => _update(() => s.rumble = v),
-              ),
-              SwitchListTile(
-                title: const Text('Inverser ✕ et ○'),
-                subtitle: const Text('Pour les manettes type Nintendo (A/B inversés)'),
-                value: s.swapConfirm,
-                onChanged: (v) => _update(() => s.swapConfirm = v),
-              ),
-              SwitchListTile(
-                title: const Text('Fonctions DualSense'),
-                subtitle: const Text('Annonce une DualSense à la PS5 (gâchettes, haptique)'),
-                value: s.dualSense,
-                onChanged: (v) => _update(() => s.dualSense = v),
-              ),
-              if (!state.isMobile)
-                const ListTile(
-                  leading: Icon(Icons.keyboard_rounded),
-                  title: Text('Clavier'),
-                  subtitle: Text(
-                    'Stick gauche ZQSD/WASD • Croix directionnelle : flèches • ✕ Entrée/Espace • ○ Retour arrière • '
-                    '□ R • △ F • L1 A/Q • R1 E • L2 1 • R2 3 • Stick droit IJKL • L3 Maj • R3 V • '
-                    'OPTIONS Tab • SHARE P • PS Origine • Pavé tactile T • Menu Échap • Plein écran F11 • Stats F3',
-                  ),
-                ),
-              const _Header('Connexion'),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: TextField(
-                  controller: _account,
-                  decoration: InputDecoration(
-                    labelText: 'ID de compte PSN par défaut',
-                    helperText: _account.text.isEmpty
-                        ? 'Utilisé pour appairer PS5 et PS4 ≥ 7.0'
-                        : (parsePsnAccountId(_account.text) == null ? 'Format invalide' : 'Valide'),
-                  ),
-                  onChanged: (v) => _update(() => s.psnAccountId = v.trim()),
-                ),
-              ),
-              SwitchListTile(
-                title: const Text('Réveiller automatiquement'),
-                subtitle: const Text('Sort la console du mode veille avant de lancer le stream'),
-                value: s.autoWake,
-                onChanged: (v) => _update(() => s.autoWake = v),
-              ),
-              const _Header('Avancé'),
-              SwitchListTile(
-                title: const Text('Journal détaillé'),
-                value: s.verboseLogs,
-                onChanged: (v) => _update(() => s.verboseLogs = v),
-              ),
-              ListTile(
-                leading: const Icon(Icons.info_outline_rounded),
-                title: const Text('À propos'),
-                subtitle: Text('PlayBridge • moteur ${state.core.version} • protocole : chiaki-ng (AGPL-3.0)'),
-                onTap: () => showLicensePage(
-                  context: context,
-                  applicationName: 'PlayBridge',
-                  applicationLegalese: 'Logiciel libre sous licence AGPL-3.0.\n'
-                      'Protocole Remote Play implémenté par libchiaki (projet chiaki-ng).\n'
-                      'Non affilié à Sony Interactive Entertainment.',
-                ),
-              ),
-            ],
-          ),
-        ),
+  Widget _value(String text) => Text(text, style: G.body.copyWith(color: G.secondary));
+
+  Widget _segmentRow<T>(
+    String title,
+    T value,
+    List<T> values,
+    String Function(T) label,
+    ValueChanged<T> onChanged, {
+    String? subtitle,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: G.body),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(subtitle, style: G.caption.copyWith(fontWeight: FontWeight.w400)),
+          ],
+          const SizedBox(height: 10),
+          GlassSegmented<T>(value: value, values: values, label: label, onChanged: onChanged),
+        ],
       ),
     );
   }
-}
-
-class _Header extends StatelessWidget {
-  const _Header(this.text);
-  final String text;
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 28, 16, 8),
-        child: Text(text.toUpperCase(),
-            style: const TextStyle(color: PBColors.primary, fontWeight: FontWeight.w700, letterSpacing: 1.4)),
-      );
-}
-
-class _Segmented<T> extends StatelessWidget {
-  const _Segmented({
-    required this.title,
-    required this.value,
-    required this.values,
-    required this.label,
-    required this.onChanged,
-    this.subtitle,
-  });
-
-  final String title;
-  final String? subtitle;
-  final T value;
-  final List<T> values;
-  final String Function(T) label;
-  final ValueChanged<T> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          if (subtitle != null) Text(subtitle!, style: const TextStyle(color: Colors.white54, fontSize: 13)),
-          const SizedBox(height: 8),
-          SegmentedButton<T>(
-            showSelectedIcon: false,
-            segments: [for (final v in values) ButtonSegment(value: v, label: Text(label(v)))],
-            selected: {value},
-            onSelectionChanged: (sel) => onChanged(sel.first),
-          ),
-        ]),
-      );
+  Widget build(BuildContext context) {
+    final bitrate = s.effectiveBitrate;
+    final accountOk = parsePsnAccountId(_account.text) != null;
+    return GlassPage(
+      title: 'Réglages',
+      children: [
+        GlassSection(
+          header: 'Vidéo',
+          footer: '1080p nécessite une PS5 ou une PS4 Pro. H.265 offre une meilleure image à débit égal (PS5).',
+          children: [
+            _segmentRow<Resolution>('Résolution', s.resolution, Resolution.values, (r) => r.label, (r) {
+              _update(() {
+                s.resolution = r;
+                s.bitrateKbps = 0;
+              });
+            }),
+            _segmentRow<int>(
+              'Fréquence d\'images',
+              s.fps,
+              const [30, 60],
+              (v) => '$v i/s',
+              (v) => _update(() => s.fps = v),
+            ),
+            GlassRow(
+              icon: Icons.speed_rounded,
+              iconColor: const Color(0xFF5E5CE6),
+              title: 'Débit vidéo',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _value('${(bitrate / 1000).toStringAsFixed(1)} Mb/s'),
+                  if (s.bitrateKbps != 0) ...[
+                    const SizedBox(width: 6),
+                    Pressable(
+                      onTap: () => _update(() => s.bitrateKbps = 0),
+                      child: const Icon(Icons.restart_alt_rounded, size: 20, color: G.accent),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            GlassSlider(
+              min: 1000,
+              max: 50000,
+              divisions: 49,
+              value: bitrate.toDouble(),
+              onChanged: (v) => _update(() => s.bitrateKbps = v.round()),
+            ),
+            _segmentRow<VideoCodec>(
+              'Codec',
+              s.codec == VideoCodec.h265Hdr ? VideoCodec.h265 : s.codec,
+              const [VideoCodec.h264, VideoCodec.h265],
+              (c) => c == VideoCodec.h264 ? 'H.264' : 'H.265 (HEVC)',
+              (c) => _update(() => s.codec = c),
+            ),
+            GlassRow(
+              icon: Icons.memory_rounded,
+              iconColor: G.green,
+              title: 'Décodage matériel',
+              subtitle: 'D3D11VA / VAAPI sur PC · toujours actif sur Android',
+              trailing: GlassSwitch(value: s.hardwareDecode, onChanged: (v) => _update(() => s.hardwareDecode = v)),
+            ),
+            GlassRow(
+              icon: Icons.aspect_ratio_rounded,
+              iconColor: G.orange,
+              title: 'Remplir l\'écran',
+              subtitle: 'Étire l\'image au lieu de garder le 16:9',
+              trailing: GlassSwitch(value: s.stretch, onChanged: (v) => _update(() => s.stretch = v)),
+            ),
+            GlassRow(
+              icon: Icons.insights_rounded,
+              iconColor: const Color(0xFF64D2FF),
+              title: 'Statistiques en jeu',
+              trailing: GlassSwitch(value: s.showStats, onChanged: (v) => _update(() => s.showStats = v)),
+            ),
+          ],
+        ),
+        GlassSection(
+          header: 'Son',
+          footer: 'Un tampon plus court réduit la latence ; augmentez-le si le son grésille.',
+          children: [
+            GlassRow(
+              icon: Icons.volume_up_rounded,
+              iconColor: G.red,
+              title: 'Son',
+              trailing: GlassSwitch(value: s.audioEnabled, onChanged: (v) => _update(() => s.audioEnabled = v)),
+            ),
+            GlassRow(title: 'Volume', trailing: _value('${(s.volume * 100).round()} %')),
+            GlassSlider(value: s.volume, onChanged: (v) => _update(() => s.volume = v)),
+            GlassRow(title: 'Tampon audio', trailing: _value('${s.audioBufferMs} ms')),
+            GlassSlider(
+              min: 20,
+              max: 200,
+              divisions: 18,
+              value: s.audioBufferMs.toDouble(),
+              onChanged: (v) => _update(() => s.audioBufferMs = v.round()),
+            ),
+          ],
+        ),
+        GlassSection(
+          header: 'Commandes',
+          footer: state.isMobile
+              ? null
+              : 'Clavier : ZQSD stick gauche · flèches croix · Entrée ✕ · Retour arrière ○ · R □ · F △ · '
+                    'A L1 · E R1 · 1 L2 · 3 R2 · IJKL stick droit · Tab OPTIONS · Origine PS · Échap menu · F11 plein écran.',
+          children: [
+            _segmentRow<bool?>(
+              'Manette tactile',
+              s.touchControls,
+              const [null, true, false],
+              (v) => v == null ? 'Auto' : (v ? 'Toujours' : 'Jamais'),
+              (v) => _update(() => s.touchControls = v),
+            ),
+            GlassRow(title: 'Opacité de la manette tactile', trailing: _value('${(s.touchOpacity * 100).round()} %')),
+            GlassSlider(min: 0.15, max: 1, value: s.touchOpacity, onChanged: (v) => _update(() => s.touchOpacity = v)),
+            GlassRow(
+              icon: Icons.vibration_rounded,
+              iconColor: const Color(0xFFBF5AF2),
+              title: 'Vibrations',
+              trailing: GlassSwitch(value: s.rumble, onChanged: (v) => _update(() => s.rumble = v)),
+            ),
+            GlassRow(
+              icon: Icons.swap_horiz_rounded,
+              iconColor: const Color(0xFFFF375F),
+              title: 'Inverser ✕ et ○',
+              subtitle: 'Manettes de type Nintendo',
+              trailing: GlassSwitch(value: s.swapConfirm, onChanged: (v) => _update(() => s.swapConfirm = v)),
+            ),
+            GlassRow(
+              icon: Icons.sports_esports_rounded,
+              iconColor: G.accent,
+              title: 'Fonctions DualSense',
+              subtitle: 'Gâchettes et retour haptique sur PS5',
+              trailing: GlassSwitch(value: s.dualSense, onChanged: (v) => _update(() => s.dualSense = v)),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Text('COMPTE', style: G.sectionHeader),
+        ),
+        PsnAccountCard(onChanged: () => setState(() => _account.text = s.psnAccountId)),
+        const SizedBox(height: 14),
+        GlassSection(
+          footer:
+              'ID de compte PSN utilisé pour l\'appairage (rempli automatiquement après connexion). '
+              'Saisie manuelle possible : Base64 (ex. AbCdEfGhIjk=) ou nombre décimal.',
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: GlassTextField(
+                controller: _account,
+                label: 'ID de compte PSN',
+                icon: accountOk ? Icons.verified_rounded : Icons.badge_rounded,
+                helper: _account.text.isEmpty ? null : (accountOk ? 'ID valide' : 'Format invalide'),
+                onChanged: (v) => _update(() => s.psnAccountId = v.trim()),
+              ),
+            ),
+            GlassRow(
+              icon: Icons.power_settings_new_rounded,
+              iconColor: G.green,
+              title: 'Réveil automatique',
+              subtitle: 'Sort la console du mode repos avant de jouer',
+              trailing: GlassSwitch(value: s.autoWake, onChanged: (v) => _update(() => s.autoWake = v)),
+            ),
+          ],
+        ),
+        GlassSection(
+          header: 'Avancé',
+          children: [
+            GlassRow(
+              icon: Icons.bug_report_rounded,
+              iconColor: G.grey,
+              title: 'Journal détaillé',
+              trailing: GlassSwitch(value: s.verboseLogs, onChanged: (v) => _update(() => s.verboseLogs = v)),
+            ),
+            GlassRow(
+              icon: Icons.info_rounded,
+              iconColor: G.grey,
+              title: 'À propos et licences',
+              subtitle: 'Moteur ${state.core.version} · protocole chiaki-ng (AGPL-3.0)',
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: 'PlayBridge',
+                applicationLegalese:
+                    'Logiciel libre sous licence AGPL-3.0.\n'
+                    'Protocole Remote Play : libchiaki (projet chiaki-ng).\n'
+                    'Non affilié à Sony Interactive Entertainment.',
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }

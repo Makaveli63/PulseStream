@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// "Se connecter avec PlayStation Network".
+// Android: Sony's sign-in page in an in-app WebView; the redirect is caught
+// automatically. Desktop: the page opens in the browser; once signed in, the
+// user copies the final address and the app picks it up from the clipboard.
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+import '../services/app_state.dart';
+import '../services/psn_auth.dart';
+import '../ui/glass.dart';
+
+class PsnLoginScreen extends StatefulWidget {
+  const PsnLoginScreen({super.key});
+
+  /// Pushes the screen; returns true when signed in.
+  static Future<bool> open(BuildContext context) async =>
+      await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const PsnLoginScreen())) ?? false;
+
+  @override
+  State<PsnLoginScreen> createState() => _PsnLoginScreenState();
+}
+
+class _PsnLoginScreenState extends State<PsnLoginScreen> {
+  final state = AppState.instance;
+  final _paste = TextEditingController();
+  WebViewController? _web;
+  Timer? _clipboardTimer;
+  bool _busy = false;
+  bool _browserOpened = false;
+  String? _error;
+  int _progress = 0;
+
+  bool get _inApp => Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_inApp) {
+      _web = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted)
+        ..setBackgroundColor(Colors.transparent)
+        ..setNavigationDelegate(
+          NavigationDelegate(
+            onProgress: (p) => mounted ? setState(() => _progress = p) : null,
+            onNavigationRequest: (req) {
+              final code = PsnAuth.codeFromUrl(req.url);
+              if (code != null) {
+                _finish(code);
+                return NavigationDecision.prevent;
+              }
+              return NavigationDecision.navigate;
+            },
+            onUrlChange: (change) {
+              final code = PsnAuth.codeFromUrl(change.url ?? '');
+              if (code != null) _finish(code);
+            },
+          ),
+        )
+        ..loadRequest(PsnAuth.loginUrl());
+    } else {
+      // Desktop: watch the clipboard for the redirect address.
+      _clipboardTimer = Timer.periodic(const Duration(milliseconds: 800), (_) async {
+        if (_busy || !_browserOpened) return;
+        final data = await Clipboard.getData(Clipboard.kTextPlain);
+        final code = PsnAuth.codeFromUrl(data?.text ?? '');
+        if (code != null) {
+          _paste.text = data!.text!;
+          _finish(code);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _clipboardTimer?.cancel();
+    _paste.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openBrowser() async {
+    await Clipboard.setData(const ClipboardData(text: ''));
+    final ok = await launchUrl(PsnAuth.loginUrl(), mode: LaunchMode.externalApplication);
+    setState(() {
+      _browserOpened = ok;
+      _error = ok ? null : 'Impossible d\'ouvrir le navigateur.';
+    });
+  }
+
+  Future<void> _finish(String code) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final account = await PsnAuth.accountFromCode(code);
+      await state.psnSignIn(account);
+      if (!mounted) return;
+      showGlassToast(context, account.onlineId != null ? 'Connecté : ${account.onlineId}' : 'Connecté au PSN');
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.toString();
+      });
+      _web?.loadRequest(PsnAuth.loginUrl());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassPage(
+      title: 'PlayStation Network',
+      subtitle: 'Connexion sécurisée sur la page officielle de Sony',
+      maxWidth: 620,
+      children: [
+        if (_error != null) ...[
+          GlassPanel(
+            tint: G.red,
+            tintStrength: 0.2,
+            shadow: false,
+            radius: 20,
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                const Icon(Icons.error_rounded, color: G.red),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(_error!, style: G.callout.copyWith(color: G.label)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (_busy)
+          GlassPanel(
+            padding: const EdgeInsets.all(32),
+            child: Column(
+              children: [
+                const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.6)),
+                const SizedBox(height: 18),
+                Text('Récupération de votre compte…', style: G.headline),
+              ],
+            ),
+          )
+        else if (_inApp)
+          _webView()
+        else
+          ..._desktopSteps(),
+        const SizedBox(height: 18),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.lock_rounded, size: 16, color: G.tertiary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Votre mot de passe est saisi uniquement sur le site de Sony. PlayBridge conserve votre identifiant '
+                'de compte et un jeton de session sur cet appareil, pour lister vos consoles et jouer via Internet. '
+                'Vous pouvez vous déconnecter à tout moment dans les Réglages.',
+                style: G.caption.copyWith(color: G.tertiary, fontWeight: FontWeight.w400, height: 1.4),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _webView() => SizedBox(
+    height: MediaQuery.sizeOf(context).height * 0.68,
+    child: GlassPanel(
+      radius: 30,
+      child: Stack(
+        children: [
+          ClipRSuperellipse(
+            borderRadius: BorderRadius.circular(30),
+            child: WebViewWidget(controller: _web!),
+          ),
+          if (_progress < 100)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: LinearProgressIndicator(value: _progress / 100, minHeight: 2, backgroundColor: Colors.transparent),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  List<Widget> _desktopSteps() => [
+    GlassPanel(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _step(1, 'Ouvrez la page de connexion PlayStation dans votre navigateur et connectez-vous.'),
+          const SizedBox(height: 16),
+          _step(2, 'Une page presque vide affiche « redirect » : copiez son adresse (Ctrl+L puis Ctrl+C).'),
+          const SizedBox(height: 16),
+          _step(3, 'Revenez ici : PlayBridge la détecte automatiquement.'),
+          const SizedBox(height: 22),
+          GlassButton(
+            label: _browserOpened ? 'Rouvrir la page de connexion' : 'Ouvrir la page de connexion',
+            icon: Icons.open_in_new_rounded,
+            prominent: true,
+            expand: true,
+            height: 54,
+            onTap: _openBrowser,
+          ),
+        ],
+      ),
+    ),
+    if (_browserOpened) ...[
+      const SizedBox(height: 18),
+      GlassPanel(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 12),
+                Text('En attente de l\'adresse copiée…', style: G.callout),
+              ],
+            ),
+            const SizedBox(height: 14),
+            GlassTextField(
+              controller: _paste,
+              label: 'Ou collez l\'adresse ici',
+              icon: Icons.link_rounded,
+              onChanged: (v) {
+                final code = PsnAuth.codeFromUrl(v);
+                if (code != null) _finish(code);
+              },
+            ),
+          ],
+        ),
+      ),
+    ],
+  ];
+
+  Widget _step(int n, String text) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Container(
+        width: 26,
+        height: 26,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(color: G.accent, shape: BoxShape.circle),
+        child: Text(
+          '$n',
+          style: G.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text(text, style: G.body.copyWith(fontSize: 15, height: 1.35)),
+        ),
+      ),
+    ],
+  );
+}

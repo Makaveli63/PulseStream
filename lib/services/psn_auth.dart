@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Sign-in with PlayStation Network to obtain the account ID needed for
+// pairing (same OAuth flow as the official Remote Play client, chiaki-ng and
+// PXPlay). The refresh token is kept to use PSN features (console list,
+// Remote Play over the Internet); the password never transits through us.
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import '../util/bytes.dart';
+
+class PsnAccount {
+  const PsnAccount({
+    required this.accountIdBase64,
+    this.onlineId,
+    required this.accessToken,
+    required this.refreshToken,
+    required this.expiresAt,
+  });
+  final String accountIdBase64;
+  final String? onlineId;
+
+  /// Needed for Remote Play over the Internet (PSN) and the console list.
+  final String accessToken;
+  final String refreshToken;
+  final DateTime expiresAt;
+}
+
+class PsnTokens {
+  const PsnTokens(this.accessToken, this.refreshToken, this.expiresAt);
+  final String accessToken;
+  final String refreshToken;
+  final DateTime expiresAt;
+}
+
+class PsnAuthException implements Exception {
+  PsnAuthException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+abstract final class PsnAuth {
+  static const _clientId = 'ba495a24-818c-472b-b12d-ff231c1b5745';
+  static const _clientSecret = 'mvaiZkRsAsI1IBkY';
+  static const redirectUri = 'https://remoteplay.dl.playstation.net/remoteplay/redirect';
+  static const _tokenUrl = 'https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/token';
+  static const _scope =
+      'psn:clientapp referenceDataService:countryConfig.read '
+      'pushNotification:webSocket.desktop.connect sessionManager:remotePlaySession.system.update';
+
+  static Uri loginUrl({String locale = 'fr_FR'}) => Uri.parse(
+    'https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize'
+    '?service_entity=urn:service-entity:psn&response_type=code&client_id=$_clientId'
+    '&redirect_uri=${Uri.encodeQueryComponent(redirectUri)}'
+    '&scope=${Uri.encodeQueryComponent(_scope)}'
+    '&request_locale=$locale&ui=pr&service_logo=ps&layout_type=popup&smcid=remoteplay'
+    '&prompt=always&PlatformPrivacyWs1=minimal',
+  );
+
+  /// Extracts the authorisation code from the redirect URL, or null.
+  static String? codeFromUrl(String url) {
+    final text = url.trim();
+    if (!text.startsWith(redirectUri)) return null;
+    final code = Uri.tryParse(text)?.queryParameters['code'];
+    return (code == null || code.isEmpty) ? null : code;
+  }
+
+  static String get _basic => 'Basic ${base64.encode(utf8.encode('$_clientId:$_clientSecret'))}';
+
+  static Future<Map<String, dynamic>> _tokenRequest(HttpClient client, String body) async {
+    final req = await client.postUrl(Uri.parse(_tokenUrl));
+    req.headers
+      ..set(HttpHeaders.authorizationHeader, _basic)
+      ..contentType = ContentType('application', 'x-www-form-urlencoded', charset: 'utf-8');
+    req.write(body);
+    final res = await req.close();
+    final text = await res.transform(utf8.decoder).join();
+    if (res.statusCode != 200) {
+      throw PsnAuthException('Connexion refusée par PlayStation Network (${res.statusCode}).');
+    }
+    final json = jsonDecode(text) as Map<String, dynamic>;
+    if (json['access_token'] is! String) throw PsnAuthException('Réponse inattendue de PlayStation Network.');
+    return json;
+  }
+
+  static PsnTokens _tokens(Map<String, dynamic> j, {String? previousRefresh}) => PsnTokens(
+    j['access_token'] as String,
+    (j['refresh_token'] as String?) ?? previousRefresh ?? '',
+    DateTime.now().add(Duration(seconds: ((j['expires_in'] as num?) ?? 3600).toInt() - 60)),
+  );
+
+  /// Exchanges the code for tokens, then reads the account ID.
+  static Future<PsnAccount> accountFromCode(String code) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final t = _tokens(
+        await _tokenRequest(
+          client,
+          'grant_type=authorization_code&code=${Uri.encodeQueryComponent(code)}'
+          '&scope=${Uri.encodeQueryComponent(_scope)}'
+          '&redirect_uri=${Uri.encodeQueryComponent(redirectUri)}',
+        ),
+      );
+      final token = t.accessToken;
+
+      final infoReq = await client.getUrl(Uri.parse('$_tokenUrl/${Uri.encodeComponent(token)}'));
+      infoReq.headers.set(HttpHeaders.authorizationHeader, _basic);
+      final infoRes = await infoReq.close();
+      final infoBody = await infoRes.transform(utf8.decoder).join();
+      if (infoRes.statusCode != 200) {
+        throw PsnAuthException('Impossible de lire le compte (${infoRes.statusCode}).');
+      }
+      final info = jsonDecode(infoBody) as Map<String, dynamic>;
+      final userId = BigInt.tryParse('${info['user_id'] ?? ''}');
+      if (userId == null) throw PsnAuthException('Identifiant de compte absent de la réponse.');
+      final bytes = Uint8List(8);
+      var v = userId;
+      for (var i = 0; i < 8; i++) {
+        bytes[i] = (v & BigInt.from(0xff)).toInt();
+        v = v >> 8;
+      }
+      return PsnAccount(
+        accountIdBase64: psnAccountIdToBase64(bytes),
+        onlineId: (info['online_id'] ?? info['onlineId']) as String?,
+        accessToken: t.accessToken,
+        refreshToken: t.refreshToken,
+        expiresAt: t.expiresAt,
+      );
+    } on SocketException {
+      throw PsnAuthException('Pas de connexion Internet.');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// Gets a fresh access token from the refresh token.
+  static Future<PsnTokens> refresh(String refreshToken) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      return _tokens(
+        await _tokenRequest(
+          client,
+          'grant_type=refresh_token&refresh_token=${Uri.encodeQueryComponent(refreshToken)}'
+          '&scope=${Uri.encodeQueryComponent(_scope)}'
+          '&redirect_uri=${Uri.encodeQueryComponent(redirectUri)}',
+        ),
+        previousRefresh: refreshToken,
+      );
+    } on SocketException {
+      throw PsnAuthException('Pas de connexion Internet.');
+    } finally {
+      client.close(force: true);
+    }
+  }
+}

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/console.dart';
 import '../models/settings.dart';
+import 'psn_auth.dart';
 
 class _SeenHost {
   _SeenHost(this.host) : lastSeen = DateTime.now();
@@ -24,6 +25,7 @@ class AppState extends ChangeNotifier {
 
   static const _kConsoles = 'consoles_v1';
   static const _kSettings = 'settings_v1';
+  static const _kPsn = 'psn_v1';
 
   final core = PlayBridgeCore.instance;
   late SharedPreferences _prefs;
@@ -31,6 +33,10 @@ class AppState extends ChangeNotifier {
   final List<RegisteredConsole> consoles = [];
   AppSettings settings = AppSettings();
   String? initError;
+
+  /// PSN session (null when signed out).
+  PsnTokens? psnTokens;
+  bool get psnSignedIn => psnTokens != null && settings.psnAccountId.isNotEmpty;
 
   final Map<String, _SeenHost> _seen = {};
   final List<LogLine> logs = [];
@@ -56,6 +62,14 @@ class AppState extends ChangeNotifier {
     if (rawSettings != null) {
       try {
         settings = AppSettings.fromJson(jsonDecode(rawSettings) as Map<String, dynamic>);
+      } catch (_) {}
+    }
+
+    final rawPsn = _prefs.getString(_kPsn);
+    if (rawPsn != null) {
+      try {
+        final j = jsonDecode(rawPsn) as Map<String, dynamic>;
+        psnTokens = PsnTokens(j['access'] as String, j['refresh'] as String, DateTime.parse(j['expires'] as String));
       } catch (_) {}
     }
 
@@ -107,6 +121,93 @@ class AppState extends ChangeNotifier {
     _syncManualProbes();
   }
 
+  // --------------------------------------------------------------------- PSN
+
+  Future<void> psnSignIn(PsnAccount a) async {
+    settings.psnAccountId = a.accountIdBase64;
+    settings.psnOnlineId = a.onlineId;
+    await _savePsn(PsnTokens(a.accessToken, a.refreshToken, a.expiresAt));
+    await saveSettings();
+  }
+
+  Future<void> psnSignOut() async {
+    psnTokens = null;
+    psnDevices = [];
+    settings.psnOnlineId = null;
+    await _prefs.remove(_kPsn);
+    await saveSettings();
+  }
+
+  Future<void> _savePsn(PsnTokens t) async {
+    psnTokens = t;
+    await _prefs.setString(
+      _kPsn,
+      jsonEncode({'access': t.accessToken, 'refresh': t.refreshToken, 'expires': t.expiresAt.toIso8601String()}),
+    );
+  }
+
+  /// A valid access token, refreshed when needed. Throws [PsnAuthException].
+  Future<String> psnAccessToken() async {
+    final t = psnTokens;
+    if (t == null) throw PsnAuthException('Connectez-vous à PlayStation Network.');
+    if (DateTime.now().isBefore(t.expiresAt)) return t.accessToken;
+    final fresh = await PsnAuth.refresh(t.refreshToken);
+    await _savePsn(fresh);
+    return fresh.accessToken;
+  }
+
+  // ------------------------------------------------------- PSN console list
+
+  List<PsnDevice> psnDevices = [];
+  String? psnDevicesError;
+  bool psnDevicesLoading = false;
+  StreamSubscription<PsnDeviceList>? _psnSub;
+
+  Future<void> refreshPsnDevices() async {
+    if (!core.isReady || !psnSignedIn || psnDevicesLoading) return;
+    psnDevicesLoading = true;
+    psnDevicesError = null;
+    notifyListeners();
+    _psnSub ??= core.psnDevices.listen((list) {
+      psnDevicesLoading = false;
+      psnDevices = list.devices;
+      psnDevicesError = list.error == null ? null : 'Impossible de récupérer vos consoles (${list.error}).';
+      notifyListeners();
+    });
+    try {
+      core.listPsnDevices(await psnAccessToken());
+    } catch (e) {
+      psnDevicesLoading = false;
+      psnDevicesError = e.toString();
+      notifyListeners();
+    }
+  }
+
+  /// PSN consoles that are not paired with this device yet.
+  List<PsnDevice> get unpairedPsnDevices => psnDevices
+      .where((d) => !consoles.any((c) => c.duidHex != null && c.duidHex!.toLowerCase() == d.duidHex.toLowerCase()))
+      .toList();
+
+  /// Keys received from an automatic registration during a PSN session.
+  Future<void> saveAutoRegistration(Map<String, dynamic> j, {String? duidHex, required String fallbackName}) async {
+    final mac = j['mac'] as String? ?? '';
+    if (mac.isEmpty) return;
+    final existing = consoles.where((c) => c.mac.toLowerCase() == mac.toLowerCase()).firstOrNull;
+    final name = (j['nickname'] as String?)?.isNotEmpty == true ? j['nickname'] as String : fallbackName;
+    final c = RegisteredConsole(
+      mac: mac,
+      nickname: existing?.nickname ?? name,
+      host: existing?.host ?? '',
+      ps5: j['ps5'] as bool? ?? true,
+      target: j['target'] as int? ?? 0,
+      registKeyHex: j['regist_key'] as String? ?? '',
+      morningHex: j['morning'] as String? ?? '',
+      manualHost: existing?.manualHost ?? false,
+      duidHex: duidHex ?? existing?.duidHex,
+    );
+    await addConsole(c);
+  }
+
   // --------------------------------------------------------------- discovery
 
   void startDiscovery() {
@@ -143,7 +244,9 @@ class AppState extends ChangeNotifier {
     for (final h in hosts) {
       final key = (h.hostId.isNotEmpty ? h.hostId : h.address).toLowerCase();
       final prev = _seen[key];
-      if (prev == null || prev.host.state != h.state || prev.host.address != h.address ||
+      if (prev == null ||
+          prev.host.state != h.state ||
+          prev.host.address != h.address ||
           prev.host.runningAppName != h.runningAppName) {
         changed = true;
       }
@@ -185,9 +288,8 @@ class AppState extends ChangeNotifier {
   }
 
   /// Discovered consoles that are not paired yet.
-  List<DiscoveredHost> get unpairedHosts => discoveredHosts
-      .where((h) => !consoles.any((c) => c.mac.toLowerCase() == h.hostId.toLowerCase()))
-      .toList();
+  List<DiscoveredHost> get unpairedHosts =>
+      discoveredHosts.where((h) => !consoles.any((c) => c.mac.toLowerCase() == h.hostId.toLowerCase())).toList();
 
   @override
   void dispose() {

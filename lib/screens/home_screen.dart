@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import 'package:material_ui/material_ui.dart';
-import 'package:playbridge_core/playbridge_core.dart';
 
-import '../app.dart';
 import '../models/console.dart';
 import '../services/app_state.dart';
+import '../ui/glass.dart';
 import '../widgets/console_card.dart';
+import '../widgets/psn_account_card.dart';
 import 'logs_screen.dart';
 import 'register_screen.dart';
 import 'settings_screen.dart';
@@ -25,6 +25,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     state.startDiscovery();
+    state.refreshPsnDevices();
   }
 
   @override
@@ -33,59 +34,72 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  Future<void> _play(RegisteredConsole c) async {
+  Future<void> _play(RegisteredConsole c) => _stream(StreamScreen(console: c));
+
+  Future<void> _stream(Widget screen) async {
     state.stopDiscovery();
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => StreamScreen(console: c)));
+    await Navigator.of(context).push(
+      PageRouteBuilder(
+        opaque: true,
+        transitionDuration: const Duration(milliseconds: 450),
+        pageBuilder: (_, _, _) => screen,
+        transitionsBuilder: (_, anim, _, child) => FadeTransition(
+          opacity: anim,
+          child: ScaleTransition(
+            scale: Tween(begin: 0.92, end: 1.0).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+            child: child,
+          ),
+        ),
+      ),
+    );
     if (mounted) state.startDiscovery();
   }
 
   void _wake(RegisteredConsole c) {
     try {
       state.core.wakeup(c.host, c.registKey, ps5: c.ps5);
-      _snack('Signal de réveil envoyé à ${c.nickname}');
+      showGlassToast(context, 'Réveil de ${c.nickname} envoyé', icon: Icons.power_settings_new_rounded);
     } catch (e) {
-      _snack('Réveil impossible : $e');
+      showGlassToast(context, 'Réveil impossible', icon: Icons.error_rounded);
     }
   }
 
-  void _snack(String msg) =>
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating));
-
-  Future<void> _addConsole({DiscoveredHost? host}) async {
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => RegisterScreen(host: host)));
-  }
+  void _push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
 
   Future<void> _editConsole(RegisteredConsole c) async {
     final nameCtrl = TextEditingController(text: c.nickname);
     final hostCtrl = TextEditingController(text: c.host);
     var manual = c.manualHost;
-    final result = await showDialog<String>(
+    final result = await showGlassDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          title: const Text('Modifier la console'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nom')),
-              const SizedBox(height: 12),
-              TextField(controller: hostCtrl, decoration: const InputDecoration(labelText: 'Adresse IP / hôte')),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: manual,
-                onChanged: (v) => setD(() => manual = v),
-                title: const Text('Adresse fixe (réseau distant)'),
-                subtitle: const Text('Pour jouer hors de chez soi via VPN ou redirection de ports'),
+      title: c.nickname,
+      content: StatefulBuilder(
+        builder: (ctx, setD) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GlassTextField(controller: nameCtrl, label: 'Nom', icon: Icons.label_rounded),
+            const SizedBox(height: 12),
+            GlassTextField(controller: hostCtrl, label: 'Adresse IP ou nom d\'hôte', icon: Icons.lan_rounded),
+            const SizedBox(height: 8),
+            GlassRow(
+              title: 'Console à distance',
+              subtitle: 'VPN ou redirection de ports',
+              trailing: GlassSwitch(value: manual, onChanged: (v) => setD(() => manual = v)),
+            ),
+            Pressable(
+              onTap: () => Navigator.pop(ctx, 'delete'),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('Supprimer la console', style: G.body.copyWith(color: G.red)),
               ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, 'delete'), child: const Text('Supprimer')),
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, 'save'), child: const Text('Enregistrer')),
+            ),
           ],
         ),
       ),
+      actions: (ctx) => [
+        GlassButton(label: 'Annuler', onTap: () => Navigator.pop(ctx)),
+        GlassButton(label: 'Enregistrer', prominent: true, onTap: () => Navigator.pop(ctx, 'save')),
+      ],
     );
     if (result == 'save') {
       c.nickname = nameCtrl.text.trim().isEmpty ? c.nickname : nameCtrl.text.trim();
@@ -93,16 +107,18 @@ class _HomeScreenState extends State<HomeScreen> {
       c.manualHost = manual;
       await state.addConsole(c); // saves + refreshes unicast probes
     } else if (result == 'delete' && mounted) {
-      final ok = await showDialog<bool>(
+      final ok = await showGlassDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('Supprimer ${c.nickname} ?'),
-          content: const Text('Il faudra appairer de nouveau la console pour jouer.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Supprimer')),
-          ],
+        title: 'Supprimer ${c.nickname} ?',
+        content: Text(
+          'Il faudra appairer de nouveau la console pour jouer.',
+          style: G.callout,
+          textAlign: TextAlign.center,
         ),
+        actions: (ctx) => [
+          GlassButton(label: 'Annuler', onTap: () => Navigator.pop(ctx, false)),
+          GlassButton(label: 'Supprimer', prominent: true, color: G.red, onTap: () => Navigator.pop(ctx, true)),
+        ],
       );
       if (ok == true) await state.removeConsole(c);
     }
@@ -114,152 +130,186 @@ class _HomeScreenState extends State<HomeScreen> {
       listenable: state,
       builder: (context, _) {
         final width = MediaQuery.sizeOf(context).width;
-        final columns = width > 1200 ? 3 : (width > 720 ? 2 : 1);
+        final columns = width > 1180 ? 3 : (width > 700 ? 2 : 1);
         final unpaired = state.unpairedHosts;
-        return Scaffold(
-          appBar: AppBar(
-            title: const Row(children: [
-              Icon(Icons.sports_esports_rounded, color: PBColors.primary),
-              SizedBox(width: 10),
-              Text('PlayBridge', style: TextStyle(fontWeight: FontWeight.w700)),
-            ]),
-            actions: [
-              IconButton(
-                tooltip: 'Journal',
-                icon: const Icon(Icons.receipt_long_rounded),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LogsScreen())),
+        final n = state.consoles.length;
+
+        if (state.initError != null) {
+          return GlassPage(
+            title: 'PlayBridge',
+            showBack: false,
+            children: [
+              GlassPanel(
+                padding: const EdgeInsets.all(24),
+                child: Text('Le moteur natif n\'a pas pu démarrer :\n${state.initError}', style: G.body),
               ),
-              IconButton(
-                tooltip: 'Réglages',
-                icon: const Icon(Icons.settings_rounded),
-                onPressed: () =>
-                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen())),
-              ),
-              const SizedBox(width: 8),
             ],
+          );
+        }
+
+        return GlassPage(
+          title: 'Consoles',
+          subtitle: n == 0
+              ? 'Jouez à votre PS5 ou PS4 sur cet appareil'
+              : '$n console${n > 1 ? 's' : ''} appairée${n > 1 ? 's' : ''}',
+          showBack: false,
+          maxWidth: 1240,
+          actions: [
+            GlassIconButton(
+              icon: Icons.receipt_long_rounded,
+              tooltip: 'Journal',
+              onTap: () => _push(const LogsScreen()),
+            ),
+            GlassIconButton(
+              icon: Icons.settings_rounded,
+              tooltip: 'Réglages',
+              onTap: () => _push(const SettingsScreen()),
+            ),
+          ],
+          floating: GlassButton(
+            label: 'Ajouter une console',
+            icon: Icons.add_rounded,
+            prominent: true,
+            height: 56,
+            onTap: () => _push(const RegisterScreen()),
           ),
-          floatingActionButton: FloatingActionButton.extended(
-            onPressed: () => _addConsole(),
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Ajouter une console'),
-          ),
-          body: state.initError != null
-              ? _InitError(error: state.initError!)
-              : CustomScrollView(
-                  slivers: [
-                    if (state.consoles.isEmpty)
-                      const SliverToBoxAdapter(child: _EmptyState())
-                    else ...[
-                      const _SectionTitle('Mes consoles'),
-                      SliverPadding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        sliver: SliverGrid(
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: columns,
-                            mainAxisSpacing: 16,
-                            crossAxisSpacing: 16,
-                            mainAxisExtent: 230,
-                          ),
-                          delegate: SliverChildBuilderDelegate(
-                            (context, i) {
-                              final c = state.consoles[i];
-                              return ConsoleCard(
-                                console: c,
-                                discovered: state.discoveredFor(c),
-                                onPlay: () => _play(c),
-                                onWake: () => _wake(c),
-                                onEdit: () => _editConsole(c),
-                              );
-                            },
-                            childCount: state.consoles.length,
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (unpaired.isNotEmpty) ...[
-                      const _SectionTitle('Consoles détectées sur le réseau'),
-                      SliverList.builder(
-                        itemCount: unpaired.length,
-                        itemBuilder: (context, i) {
-                          final h = unpaired[i];
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                            child: Card(
-                              child: ListTile(
-                                leading: Icon(h.ps5 ? Icons.videogame_asset_rounded : Icons.gamepad_rounded),
-                                title: Text(h.name),
-                                subtitle: Text('${h.ps5 ? 'PS5' : 'PS4'} • ${h.address} • '
-                                    '${h.isReady ? 'allumée' : 'en veille'}'),
-                                trailing: FilledButton.tonal(
-                                  onPressed: () => _addConsole(host: h),
-                                  child: const Text('Appairer'),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                    const SliverToBoxAdapter(child: SizedBox(height: 100)),
-                  ],
+          children: [
+            if (n == 0)
+              const _EmptyState()
+            else
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: EdgeInsets.zero,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  mainAxisSpacing: 18,
+                  crossAxisSpacing: 18,
+                  mainAxisExtent: 236,
                 ),
+                itemCount: n,
+                itemBuilder: (context, i) {
+                  final c = state.consoles[i];
+                  return ConsoleCard(
+                    console: c,
+                    discovered: state.discoveredFor(c),
+                    onPlay: () => _play(c),
+                    onWake: () => _wake(c),
+                    onEdit: () => _editConsole(c),
+                  );
+                },
+              ),
+            const SizedBox(height: 30),
+            if (!state.psnSignedIn) ...[
+              PsnAccountCard(onChanged: state.refreshPsnDevices),
+              const SizedBox(height: 26),
+            ] else if (state.unpairedPsnDevices.isNotEmpty || state.psnDevicesLoading || state.psnDevicesError != null)
+              GlassSection(
+                header: 'Sur votre compte PlayStation',
+                footer:
+                    state.psnDevicesError ??
+                    'Jouez depuis n\'importe où, sans code ni configuration : la console est appairée automatiquement.',
+                children: [
+                  if (state.psnDevicesLoading && state.psnDevices.isEmpty)
+                    const GlassRow(
+                      icon: Icons.cloud_sync_rounded,
+                      iconColor: G.grey,
+                      title: 'Récupération de vos consoles…',
+                      trailing: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: G.secondary),
+                      ),
+                    ),
+                  for (final d in state.unpairedPsnDevices)
+                    GlassRow(
+                      icon: Icons.public_rounded,
+                      iconColor: d.ps5 ? G.accent : const Color(0xFF5E5CE6),
+                      title: d.name,
+                      subtitle: d.remotePlayEnabled
+                          ? '${d.ps5 ? 'PS5' : 'PS4'} · via Internet'
+                          : '${d.ps5 ? 'PS5' : 'PS4'} · Lecture à distance désactivée sur la console',
+                      trailing: GlassButton(
+                        label: 'Jouer',
+                        icon: Icons.play_arrow_rounded,
+                        prominent: true,
+                        height: 40,
+                        onTap: d.remotePlayEnabled ? () => _stream(StreamScreen(psnDevice: d)) : null,
+                      ),
+                    ),
+                ],
+              ),
+            GlassSection(
+              header: 'Sur votre réseau',
+              footer: unpaired.isEmpty
+                  ? 'Recherche des consoles allumées ou en mode repos…'
+                  : 'Touchez une console pour l\'appairer avec cet appareil.',
+              children: [
+                if (unpaired.isEmpty)
+                  const GlassRow(
+                    icon: Icons.wifi_find_rounded,
+                    iconColor: G.grey,
+                    title: 'Aucune nouvelle console détectée',
+                    trailing: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: G.secondary),
+                    ),
+                  )
+                else
+                  for (final h in unpaired)
+                    GlassRow(
+                      icon: Icons.sports_esports_rounded,
+                      iconColor: h.ps5 ? G.accent : const Color(0xFF5E5CE6),
+                      title: h.name,
+                      subtitle: '${h.ps5 ? 'PS5' : 'PS4'} • ${h.address}',
+                      trailing: StatusPill(
+                        label: h.isReady ? 'Allumée' : 'En veille',
+                        color: h.isReady ? G.green : G.orange,
+                      ),
+                      onTap: () => _push(RegisterScreen(host: h)),
+                    ),
+              ],
+            ),
+          ],
         );
       },
     );
   }
 }
 
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-          child: Text(text,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: Colors.white70,
-                    fontWeight: FontWeight.w600,
-                  )),
-        ),
-      );
-}
-
 class _EmptyState extends StatelessWidget {
   const _EmptyState();
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(24, 60, 24, 24),
-        child: Column(children: [
-          Container(
-            padding: const EdgeInsets.all(28),
-            decoration: BoxDecoration(color: PBColors.surface, borderRadius: BorderRadius.circular(40)),
-            child: const Icon(Icons.connected_tv_rounded, size: 64, color: PBColors.primary),
+  Widget build(BuildContext context) => GlassPanel(
+    padding: const EdgeInsets.fromLTRB(28, 36, 28, 32),
+    child: Column(
+      children: [
+        Container(
+          width: 96,
+          height: 96,
+          decoration: ShapeDecoration(
+            shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(30)),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF3A8DFF), Color(0xFF6E3BFF)],
+            ),
+            shadows: [BoxShadow(color: G.accent.withValues(alpha: 0.5), blurRadius: 40, offset: const Offset(0, 12))],
           ),
-          const SizedBox(height: 24),
-          Text('Aucune console appairée', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 12),
-          const Text(
-            'Allumez votre PS4 ou PS5, activez la Lecture à distance dans ses paramètres, '
-            'puis appuyez sur « Ajouter une console ».',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: Colors.white60),
-          ),
-        ]),
-      );
-}
-
-class _InitError extends StatelessWidget {
-  const _InitError({required this.error});
-  final String error;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text('Le moteur natif n\'a pas pu démarrer :\n$error', textAlign: TextAlign.center),
+          child: const Icon(Icons.sports_esports_rounded, size: 52, color: Colors.white),
         ),
-      );
+        const SizedBox(height: 26),
+        Text('Aucune console appairée', style: G.title, textAlign: TextAlign.center),
+        const SizedBox(height: 10),
+        Text(
+          'Allumez votre PS5 ou PS4, activez la Lecture à distance dans ses paramètres, '
+          'puis touchez « Ajouter une console ».',
+          style: G.callout,
+          textAlign: TextAlign.center,
+        ),
+      ],
+    ),
+  );
 }

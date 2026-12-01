@@ -72,6 +72,11 @@ final class PBSessionConfigStruct extends Struct {
   external int audioBufferMs;
   @Double()
   external double packetLossMax;
+  external Pointer<Utf8> psnToken;
+  @Array(32)
+  external Array<Uint8> duid;
+  @Int32()
+  external int usePsn;
 }
 
 final class PBStatsStruct extends Struct {
@@ -116,6 +121,8 @@ class PBBindings {
         Int32 Function(Pointer<Utf8>, Int32, Pointer<Uint8>, Pointer<Utf8>, Uint32, Int32),
         int Function(Pointer<Utf8>, int, Pointer<Uint8>, Pointer<Utf8>, int, int)>('pb_regist_start');
     registCancel = _lib.lookupFunction<Void Function(), void Function()>('pb_regist_cancel');
+    psnListDevices =
+        _lib.lookupFunction<Int32 Function(Pointer<Utf8>), int Function(Pointer<Utf8>)>('pb_psn_list_devices');
 
     sessionStart = _lib.lookupFunction<Int32 Function(Pointer<PBSessionConfigStruct>),
         int Function(Pointer<PBSessionConfigStruct>)>('pb_session_start');
@@ -161,6 +168,7 @@ class PBBindings {
 
   late final int Function(Pointer<Utf8>, int, Pointer<Uint8>, Pointer<Utf8>, int, int) registStart;
   late final void Function() registCancel;
+  late final int Function(Pointer<Utf8>) psnListDevices;
 
   late final int Function(Pointer<PBSessionConfigStruct>) sessionStart;
   late final void Function() sessionStop;

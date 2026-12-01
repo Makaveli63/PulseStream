@@ -40,6 +40,7 @@ typedef enum {
 	PB_EVENT_DISCOVERY = 1, // {"hosts":[{...}]}
 	PB_EVENT_REGIST = 2,    // {"ok":bool, ...}
 	PB_EVENT_SESSION = 3,   // {"type":str, ...}
+	PB_EVENT_PSN = 4,       // {"type":"devices","devices":[...]} | {"type":"error","error":str}
 } PBEventType;
 
 /**
@@ -92,6 +93,13 @@ PB_API int32_t pb_regist_start(const char *host, int32_t target, const uint8_t *
 PB_API void pb_regist_cancel(void);
 
 /* ---------------------------------------------------------------------- */
+/* PlayStation Network                                                     */
+/* ---------------------------------------------------------------------- */
+
+/** Lists the PS4/PS5 consoles of the PSN account (async, PB_EVENT_PSN). */
+PB_API int32_t pb_psn_list_devices(const char *psn_token);
+
+/* ---------------------------------------------------------------------- */
 /* Streaming session                                                       */
 /* ---------------------------------------------------------------------- */
 
@@ -111,6 +119,10 @@ typedef struct {
 	int32_t audio_enabled;
 	int32_t audio_buffer_ms;
 	double packet_loss_max; // 0 = default
+	/* Remote Play over the Internet through PSN (no PIN, no port forwarding) */
+	const char *psn_token;  // PSN OAuth access token
+	uint8_t duid[32];       // console id from pb_psn_list_devices()
+	int32_t use_psn;
 } PBSessionConfig;
 
 typedef struct {
