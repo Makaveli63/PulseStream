@@ -23,6 +23,7 @@
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/socket.h>
 #endif
 
 #ifdef __ANDROID__
@@ -807,12 +808,29 @@ static bool session_video_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost,
 	return pb_video_sample_cb(buf, buf_size, frames_lost, frame_recovered, user);
 }
 
+// chiaki sizes the stream socket's OS buffer to its 100 KB advertised
+// window. Over the Internet packets come in bursts; while the receive thread
+// is busy, a buffer that small overflows and whole frames are lost (stutter,
+// blocky picture). Enlarge it once the stream is up.
+static void enlarge_stream_rcvbuf(void)
+{
+	chiaki_socket_t sock = g_session.stream_connection.takion.sock;
+	if(CHIAKI_SOCKET_IS_INVALID(sock))
+		return;
+	int want = 4 * 1024 * 1024;
+	if(setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (const CHIAKI_SOCKET_BUF_TYPE)&want, sizeof(want)) < 0)
+		CHIAKI_LOGW(&pb_log, "Could not enlarge the stream receive buffer");
+	else
+		CHIAKI_LOGI(&pb_log, "Stream receive buffer set to 4 MB");
+}
+
 static void session_event_cb(ChiakiEvent *event, void *user)
 {
 	(void)user;
 	switch(event->type)
 	{
 		case CHIAKI_EVENT_CONNECTED:
+			enlarge_stream_rcvbuf();
 			pb_emit_session("{\"type\":\"connected\"}");
 			// push current input so the console sees a consistent state
 			chiaki_mutex_lock(&g_input_mutex);
