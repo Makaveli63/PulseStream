@@ -15,6 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define PB_VQ_SIZE 64
+
 typedef struct {
 	bool active;
 	AVCodecContext *ctx;
@@ -35,9 +37,22 @@ typedef struct {
 	int32_t front_h;
 
 	volatile uint64_t presented;
+
+	// Decoding runs on its own thread: the network thread only queues the
+	// packet, so it keeps draining the socket during bursts (no lost packets
+	// while a frame is being decoded / converted).
+	ChiakiMutex q_mutex;
+	ChiakiCond q_cond;
+	ChiakiThread q_thread;
+	bool q_running;
+	uint8_t *q_data[PB_VQ_SIZE];
+	size_t q_size[PB_VQ_SIZE];
+	int q_head, q_count;
 } PBVideo;
 
 static PBVideo g_video;
+static void *decode_thread(void *user);
+static void queue_clear(PBVideo *v);
 static bool g_video_mutex_init = false;
 static PBFrameListener g_listener = NULL;
 static void *g_listener_user = NULL;
@@ -53,6 +68,8 @@ static void ensure_mutex(void)
 	if(!g_video_mutex_init)
 	{
 		chiaki_mutex_init(&g_video.frame_mutex, false);
+		chiaki_mutex_init(&g_video.q_mutex, false);
+		chiaki_cond_init(&g_video.q_cond);
 		g_video_mutex_init = true;
 	}
 }
@@ -178,6 +195,17 @@ ChiakiErrorCode pb_video_start(const PBVideoParams *params)
 		return CHIAKI_ERR_MEMORY;
 	}
 	v->presented = 0;
+	chiaki_mutex_lock(&v->q_mutex);
+	queue_clear(v);
+	v->q_running = true;
+	chiaki_mutex_unlock(&v->q_mutex);
+	if(chiaki_thread_create(&v->q_thread, decode_thread, v) != CHIAKI_ERR_SUCCESS)
+	{
+		v->q_running = false;
+		pb_video_stop();
+		return CHIAKI_ERR_THREAD;
+	}
+	chiaki_thread_set_name(&v->q_thread, "PB Video Decode");
 	v->active = true;
 	return CHIAKI_ERR_SUCCESS;
 }
@@ -187,6 +215,16 @@ void pb_video_stop(void)
 	ensure_mutex();
 	PBVideo *v = &g_video;
 	v->active = false;
+	chiaki_mutex_lock(&v->q_mutex);
+	bool was_running = v->q_running;
+	v->q_running = false;
+	chiaki_cond_signal(&v->q_cond);
+	chiaki_mutex_unlock(&v->q_mutex);
+	if(was_running)
+		chiaki_thread_join(&v->q_thread, NULL);
+	chiaki_mutex_lock(&v->q_mutex);
+	queue_clear(v);
+	chiaki_mutex_unlock(&v->q_mutex);
 	if(v->ctx)
 		avcodec_free_context(&v->ctx);
 	if(v->hw_device)
@@ -247,15 +285,8 @@ static void present_frame(PBVideo *v, AVFrame *src)
 		l(g_listener_user);
 }
 
-bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
+static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 {
-	(void)frames_lost;
-	(void)frame_recovered;
-	(void)user;
-	PBVideo *v = &g_video;
-	if(!v->active)
-		return false;
-
 	v->pkt->data = buf;
 	v->pkt->size = (int)buf_size;
 	int r = avcodec_send_packet(v->ctx, v->pkt);
@@ -284,6 +315,69 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 		av_frame_unref(v->sw_frame);
 		av_frame_unref(v->frame);
 	}
+	return true;
+}
+
+static void *decode_thread(void *user)
+{
+	PBVideo *v = user;
+	chiaki_mutex_lock(&v->q_mutex);
+	while(true)
+	{
+		while(v->q_running && v->q_count == 0)
+			chiaki_cond_wait(&v->q_cond, &v->q_mutex);
+		if(!v->q_running)
+			break;
+		uint8_t *data = v->q_data[v->q_head];
+		size_t size = v->q_size[v->q_head];
+		v->q_data[v->q_head] = NULL;
+		v->q_head = (v->q_head + 1) % PB_VQ_SIZE;
+		v->q_count--;
+		chiaki_mutex_unlock(&v->q_mutex);
+		decode_packet(v, data, size);
+		free(data);
+		chiaki_mutex_lock(&v->q_mutex);
+	}
+	chiaki_mutex_unlock(&v->q_mutex);
+	return NULL;
+}
+
+static void queue_clear(PBVideo *v)
+{
+	for(int i = 0; i < PB_VQ_SIZE; i++)
+	{
+		free(v->q_data[i]);
+		v->q_data[i] = NULL;
+	}
+	v->q_head = v->q_count = 0;
+}
+
+bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
+{
+	(void)frames_lost;
+	(void)frame_recovered;
+	(void)user;
+	PBVideo *v = &g_video;
+	if(!v->active)
+		return false;
+	uint8_t *copy = malloc(buf_size + AV_INPUT_BUFFER_PADDING_SIZE);
+	if(!copy)
+		return false;
+	memcpy(copy, buf, buf_size);
+	memset(copy + buf_size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+	chiaki_mutex_lock(&v->q_mutex);
+	if(v->q_count == PB_VQ_SIZE)
+	{
+		// decoder hopelessly behind: start over (the next frames resync)
+		CHIAKI_LOGW(&pb_log, "Video decoder overrun, dropping %d queued frames", v->q_count);
+		queue_clear(v);
+	}
+	int tail = (v->q_head + v->q_count) % PB_VQ_SIZE;
+	v->q_data[tail] = copy;
+	v->q_size[tail] = buf_size;
+	v->q_count++;
+	chiaki_cond_signal(&v->q_cond);
+	chiaki_mutex_unlock(&v->q_mutex);
 	return true;
 }
 
