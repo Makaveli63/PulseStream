@@ -150,7 +150,6 @@ ChiakiErrorCode pb_video_start(const PBVideoParams *params)
 		return CHIAKI_ERR_MEMORY;
 	v->ctx->opaque = v;
 	v->ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
-	v->ctx->flags2 |= AV_CODEC_FLAG2_FAST;
 	v->ctx->thread_type = FF_THREAD_SLICE; // frame threading adds latency
 	v->ctx->thread_count = 0;
 	v->ctx->get_format = get_format;
