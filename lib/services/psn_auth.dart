@@ -149,6 +149,7 @@ abstract final class PsnAuth {
       final t = s.replaceAll(RegExp(r'\s+'), ' ');
       return t.length > 300 ? t.substring(0, 300) : t;
     }
+
     try {
       final infoReq = await client.getUrl(Uri.parse('$_tokenUrl/${Uri.encodeComponent(token)}'));
       infoReq.headers.set(HttpHeaders.authorizationHeader, _basic);
@@ -182,27 +183,60 @@ abstract final class PsnAuth {
       final fqdn = (jsonDecode(addr) as Map<String, dynamic>)['fqdn'] as String?;
       if (fqdn == null) return out..add('Diagnostic PSN : serveraddr sans adresse ${cut(addr)}');
 
-      final key = base64.encode(List<int>.generate(16, (i) => (DateTime.now().microsecond * (i + 7)) & 0xff));
-      final wsReq = await client.getUrl(Uri.parse('https://$fqdn/np/pushNotification'));
-      wsReq.headers
-        ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
-        ..set('Connection', 'Upgrade')
-        ..set('Upgrade', 'websocket')
-        ..set('Sec-WebSocket-Version', '13')
-        ..set('Sec-WebSocket-Key', key)
-        ..set('Sec-WebSocket-Protocol', 'np-pushpacket')
-        ..set(HttpHeaders.userAgentHeader, 'WebSocket++/0.8.2')
-        ..set('X-PSN-APP-TYPE', 'REMOTE_PLAY')
-        ..set('X-PSN-APP-VER', 'RemotePlay/1.0')
-        ..set('X-PSN-KEEP-ALIVE-STATUS-TYPE', '3')
-        ..set('X-PSN-OS-VER', 'Windows/10.0')
-        ..set('X-PSN-PROTOCOL-VERSION', '2.1')
-        ..set('X-PSN-RECONNECTION', 'false');
-      final wsRes = await wsReq.close();
-      final body = wsRes.statusCode == 101
-          ? ''
-          : await wsRes.transform(utf8.decoder).join().timeout(const Duration(seconds: 5), onTimeout: () => '');
-      out.add('Diagnostic PSN : canal push ($fqdn) répond ${wsRes.statusCode} ${cut(body)}');
+      // Same handshake as chiaki, then variants, to find what Sony accepts.
+      final variants = <String, Map<String, String?>>{
+        'chiaki': {},
+        'sans protocole': {'Sec-WebSocket-Protocol': null},
+        'appli 8.5': {'X-PSN-APP-VER': 'RemotePlay/8.5.0'},
+        'Windows 11': {'X-PSN-OS-VER': 'Windows/10.0.22631', 'X-PSN-APP-VER': 'RemotePlay/8.5.0'},
+        'Android': {'X-PSN-OS-VER': 'Android/14', 'X-PSN-APP-VER': 'RemotePlay/8.5.0', 'User-Agent': 'okhttp/4.12.0'},
+        'iOS': {'X-PSN-OS-VER': 'iOS/18.0', 'X-PSN-APP-VER': 'RemotePlay/8.5.0', 'User-Agent': 'RemotePlay/8.5.0'},
+        'reconnexion': {'X-PSN-RECONNECTION': 'true'},
+        'protocole 2.0': {'X-PSN-PROTOCOL-VERSION': '2.0'},
+      };
+      var i = 0;
+      for (final v in variants.entries) {
+        i++;
+        final headers = <String, String?>{
+          HttpHeaders.authorizationHeader: 'Bearer $token',
+          'Connection': 'Upgrade',
+          'Upgrade': 'websocket',
+          'Sec-WebSocket-Version': '13',
+          'Sec-WebSocket-Key': base64.encode(List<int>.generate(16, (k) => (k * 37 + i * 11 + 5) & 0xff)),
+          'Sec-WebSocket-Protocol': 'np-pushpacket',
+          'User-Agent': 'WebSocket++/0.8.2',
+          'X-PSN-APP-TYPE': 'REMOTE_PLAY',
+          'X-PSN-APP-VER': 'RemotePlay/1.0',
+          'X-PSN-KEEP-ALIVE-STATUS-TYPE': '3',
+          'X-PSN-OS-VER': 'Windows/10.0',
+          'X-PSN-PROTOCOL-VERSION': '2.1',
+          'X-PSN-RECONNECTION': 'false',
+          ...v.value,
+        };
+        final c = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+        try {
+          final req = await c.getUrl(Uri.parse('https://$fqdn/np/pushNotification'));
+          req.headers.removeAll(HttpHeaders.userAgentHeader);
+          headers.forEach((k, val) {
+            if (val != null) req.headers.set(k, val);
+          });
+          final res = await req.close();
+          final extra = <String>[];
+          res.headers.forEach((k, vals) {
+            if (k.startsWith('x-') || k == 'www-authenticate' || k == 'server') extra.add('$k=${vals.join(",")}');
+          });
+          final body = res.statusCode == 101
+              ? ''
+              : await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 4), onTimeout: () => '');
+          out.add(
+            'Diagnostic PSN : canal push [${v.key}] répond ${res.statusCode} ${cut(body)} ${extra.join(' ')}'.trim(),
+          );
+        } catch (e) {
+          out.add('Diagnostic PSN : canal push [${v.key}] $e');
+        } finally {
+          c.close(force: true);
+        }
+      }
     } catch (e) {
       out.add('Diagnostic PSN : $e');
     } finally {
