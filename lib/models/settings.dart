@@ -49,6 +49,8 @@ class AppSettings {
     s.hdr = j['hdr'] as bool? ?? false;
     s.mobileProfile = j['mobile_profile'] as bool? ?? true;
     s.mobileBitrateKbps = j['mobile_bitrate'] as int? ?? 8000;
+    s.internetResolution = Resolution.values.firstWhere((r) => r.name == j['internet_resolution'], orElse: () => Resolution.p720);
+    s.internetBitrateKbps = j['internet_bitrate'] as int? ?? 8000;
     s.fullEffects = j['full_effects'] as bool? ?? false;
     s.autoResume = j['auto_resume'] as bool? ?? false;
     s.touchStyle = j['touch_style'] as int? ?? 0;
@@ -124,6 +126,11 @@ class AppSettings {
   /// keep it smooth, like Asobi away from home.
   bool mobileProfile = true;
   int mobileBitrateKbps = 8000;
+
+  /// Playing through PlayStation Network (away from the console): the stream
+  /// crosses the Internet, so it is capped like chiaki-ng's remote profile.
+  Resolution internetResolution = Resolution.p720;
+  int internetBitrateKbps = 8000;
   static const superResStrength = [0.0, 0.35, 0.65, 1.0];
 
   /// Opens the last console played on straight away at launch (like the PS Portal).
@@ -221,6 +228,8 @@ class AppSettings {
     'hdr': hdr,
     'mobile_profile': mobileProfile,
     'mobile_bitrate': mobileBitrateKbps,
+    'internet_resolution': internetResolution.name,
+    'internet_bitrate': internetBitrateKbps,
     'full_effects': fullEffects,
     'auto_resume': autoResume,
     'touch_style': touchStyle,

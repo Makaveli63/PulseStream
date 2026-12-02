@@ -199,10 +199,17 @@ class _StreamScreenState extends State<StreamScreen> {
       final onMobile = s.mobileProfile && await core.isMobileData();
       var res = onMobile && s.resolution.height > 720 ? Resolution.p720 : s.resolution;
       var bitrate = onMobile ? s.mobileBitrateKbps : s.bitrateKbps;
+      if (_viaPsn) {
+        // Over the Internet a lighter stream avoids lost packets (stutter,
+        // blocky picture), like chiaki-ng's remote profile.
+        if (s.internetResolution.height < res.height) res = s.internetResolution;
+        final cap = s.internetBitrateKbps;
+        bitrate = bitrate > 0 ? math.min(bitrate, cap) : math.min(res.defaultBitrate, cap);
+      }
       final cap = _resCap;
       if (cap != null && cap.height < res.height) {
         res = cap; // lowered by the automatic quality
-        bitrate = onMobile ? math.min(bitrate, cap.defaultBitrate) : 0;
+        bitrate = onMobile || _viaPsn ? math.min(bitrate, cap.defaultBitrate) : 0;
       }
       _currentRes = res;
       _onMobileData = onMobile;

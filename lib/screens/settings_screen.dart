@@ -164,6 +164,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: s.mobileBitrateKbps.toDouble(),
                 onChanged: (v) => _update(() => s.mobileBitrateKbps = v.round()),
               ),
+            _segmentRow<Resolution>('Jeu via Internet', s.internetResolution,
+                const [Resolution.p540, Resolution.p720, Resolution.p1080], (r) => r.label,
+                (r) => _update(() => s.internetResolution = r),
+                subtitle: '${s.internetResolution.label} max et ${(s.internetBitrateKbps / 1000).toStringAsFixed(0)} Mbps · baissez si l\'image saccade'),
+            GlassSlider(
+              min: 2000,
+              max: 20000,
+              divisions: 18,
+              value: s.internetBitrateKbps.toDouble(),
+              onChanged: (v) => _update(() => s.internetBitrateKbps = v.round()),
+            ),
             GlassRow(
               icon: Icons.memory_rounded,
               iconColor: G.green,
