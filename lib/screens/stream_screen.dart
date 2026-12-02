@@ -589,6 +589,8 @@ class _StreamScreenState extends State<StreamScreen> {
   double _recentLoss = 0; // decaying count of lost frames
 
   /// 0 = good, 1 = average, 2 = poor
+  bool get _touchVisible => (_showTouch || _editingTouch) && !_touchHidden;
+
   int get _quality {
     final rtt = _stats.rttMs;
     // Over the Internet a 40-80 ms round trip is normal (Asobi/PXPlay do not
@@ -809,7 +811,15 @@ class _StreamScreenState extends State<StreamScreen> {
       ),
     if (_phase == _Phase.streaming && !_showStats && _quality > 0)
       Positioned(top: 12, right: 12, child: _QualityBadge(poor: _quality == 2)),
-    if (_phase == _Phase.streaming && _showStats) Positioned(left: 12, top: 12, child: StatsOverlay(stats: _stats)),
+    if (_phase == _Phase.streaming && _showStats)
+      // over the touch controller: centred (L1/L2 sit top left) and never
+      // stealing touches from the buttons underneath
+      Positioned(
+        left: _touchVisible ? 0 : 12,
+        right: _touchVisible ? 0 : null,
+        top: 12,
+        child: IgnorePointer(child: Align(alignment: _touchVisible ? Alignment.topCenter : Alignment.topLeft, child: StatsOverlay(stats: _stats))),
+      ),
     // the on-screen controller has its own menu button
     if (_phase != _Phase.ended && !(_phase == _Phase.streaming && (_showTouch || _editingTouch) && !_touchHidden))
       Positioned(

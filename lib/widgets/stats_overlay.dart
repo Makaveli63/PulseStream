@@ -38,7 +38,7 @@ class StatsOverlay extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _item('RÉSOLUTION', '${stats.height}p'),
+          _item('RÉSOLUTION', '${stats.height == 1088 ? 1080 : stats.height}p'),
           _item('IMAGES/S', stats.fps.toStringAsFixed(0)),
           _item('DÉBIT', '${stats.bitrateMbps.toStringAsFixed(1)} Mb/s'),
           _item('LATENCE', '${stats.rttMs.toStringAsFixed(0)} ms', color: rttColor),

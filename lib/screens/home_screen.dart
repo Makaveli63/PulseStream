@@ -373,7 +373,14 @@ class _TipsBannerState extends State<_TipsBanner> {
         const SizedBox(width: 12),
         Expanded(
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 450),
+            duration: const Duration(milliseconds: 500),
+            // fade out, then in: the two tips never overlap (slow tablets)
+            switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
+            switchOutCurve: const Interval(0.5, 1, curve: Curves.easeIn),
+            layoutBuilder: (current, previous) => Stack(
+              alignment: Alignment.centerLeft,
+              children: [...previous, ?current],
+            ),
             child: Text(
               _tips[_i],
               key: ValueKey(_i),
