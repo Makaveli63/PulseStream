@@ -584,8 +584,11 @@ class _StreamScreenState extends State<StreamScreen> {
   /// 0 = good, 1 = average, 2 = poor
   int get _quality {
     final rtt = _stats.rttMs;
-    if (_recentLoss > 3 || rtt > 90) return 2;
-    if (_recentLoss > 0.5 || rtt > 40) return 1;
+    // Over the Internet a 40-80 ms round trip is normal (Asobi/PXPlay do not
+    // flag it): only real latency or lost frames count as a weak connection.
+    final avgRtt = _viaPsn ? 90 : 40, poorRtt = _viaPsn ? 160 : 90;
+    if (_recentLoss > 3 || rtt > poorRtt) return 2;
+    if (_recentLoss > 0.5 || rtt > avgRtt) return 1;
     return 0;
   }
 
