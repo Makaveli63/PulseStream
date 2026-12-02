@@ -49,6 +49,7 @@ class AppState extends ChangeNotifier {
   final Map<String, _SeenHost> _seen = {};
   final List<LogLine> logs = [];
   Timer? _pruneTimer;
+  final Map<String, DateTime> _lastLogged = {};
   StreamSubscription<List<DiscoveredHost>>? _discoverySub;
   StreamSubscription<LogLine>? _logSub;
   bool _discovering = false;
@@ -154,6 +155,12 @@ class AppState extends ChangeNotifier {
       if (isMobile) await _installCaBundle();
       _startGamepadWatch();
       _logSub = core.logs.listen((l) {
+        // The same error repeated every second (e.g. local discovery without
+        // network access) would bury everything else: once a minute is enough.
+        final seen = _lastLogged[l.message];
+        if (seen != null && l.time.difference(seen) < const Duration(minutes: 1)) return;
+        if (_lastLogged.length > 200) _lastLogged.clear();
+        _lastLogged[l.message] = l.time;
         logs.add(l);
         if (logs.length > 1000) logs.removeRange(0, logs.length - 1000);
       });
