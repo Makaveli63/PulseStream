@@ -254,6 +254,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               (v) => _update(() => s.touchControls = v),
             ),
             _segmentRow<int>(
+              'Disposition',
+              s.touchPreset,
+              const [0, 1],
+              (v) => AppSettings.touchPresetLabels[v],
+              (v) => _update(() => s.touchPreset = v),
+            ),
+            _segmentRow<int>(
               'Style',
               s.touchStyle,
               const [0, 1, 2],

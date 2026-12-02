@@ -52,6 +52,7 @@ class AppSettings {
     s.fullEffects = j['full_effects'] as bool? ?? false;
     s.autoResume = j['auto_resume'] as bool? ?? false;
     s.touchStyle = j['touch_style'] as int? ?? 0;
+    s.touchPreset = j['touch_preset'] as int? ?? 0;
     s.touchHaptics = j['touch_haptics'] as bool? ?? true;
     s.touchTapToggle = j['touch_tap_toggle'] as bool? ?? true;
     s.touchScale = (j['touch_scale'] as num?)?.toDouble() ?? 1.0;
@@ -130,6 +131,10 @@ class AppSettings {
   static const touchStyleLabels = ['Verre', 'Nid d’abeille', 'Transparent'];
   bool touchHaptics = true;
 
+  /// 0 = left stick high and d-pad low (swapped), 1 = PlayStation.
+  int touchPreset = 0;
+  static const touchPresetLabels = ['Joystick en haut', 'Croix en haut'];
+
   /// Tap an empty area of the screen to show / hide the controls.
   bool touchTapToggle = true;
   double touchScale = 1.0;
@@ -187,6 +192,7 @@ class AppSettings {
     'full_effects': fullEffects,
     'auto_resume': autoResume,
     'touch_style': touchStyle,
+    'touch_preset': touchPreset,
     'touch_haptics': touchHaptics,
     'touch_tap_toggle': touchTapToggle,
     'touch_scale': touchScale,

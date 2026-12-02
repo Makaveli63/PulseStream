@@ -143,6 +143,13 @@ class _TouchControlsState extends State<TouchControls> {
     final stick = unit * 2.6;
     final topY = 12 + unit / 2;
     final small = unit * 0.7;
+    // two slots per side: high-outer and low-inner. Preset 0 swaps the d-pad
+    // and the left stick (left stick high, like an Xbox controller).
+    final outer = _s.touchPreset == 0;
+    final highLeft = Offset(24 + unit * 1.5, h * 0.30 + unit * 1.5);
+    final highRight = Offset(w - 24 - unit * 1.5, h * 0.30 + unit * 1.5);
+    final lowLeft = Offset(unit * 3.4 + stick / 2, h - 18 - stick / 2);
+    final lowRight = Offset(w - unit * 3.4 - stick / 2, h - 18 - stick / 2);
     return [
       _Element(
         'l2',
@@ -194,13 +201,13 @@ class _TouchControlsState extends State<TouchControls> {
       _Element(
         'dpad',
         Size(unit * 3, unit * 3),
-        Offset(24 + unit * 1.5, h * 0.30 + unit * 1.5),
+        outer ? lowLeft : highLeft,
         (k) => _DPad(size: unit * k, onChanged: _button),
       ),
       _Element(
         'lstick',
         Size(stick, stick),
-        Offset(unit * 3.4 + stick / 2, h - 18 - stick / 2),
+        outer ? highLeft : lowLeft,
         (k) => _Stick(
           size: stick * k,
           onChanged: (x, y) {
@@ -215,13 +222,13 @@ class _TouchControlsState extends State<TouchControls> {
       _Element(
         'face',
         Size(unit * 3, unit * 3),
-        Offset(w - 24 - unit * 1.5, h * 0.30 + unit * 1.5),
+        highRight,
         (k) => _FaceButtons(size: unit * k, onChanged: _button),
       ),
       _Element(
         'rstick',
         Size(stick, stick),
-        Offset(w - unit * 3.4 - stick / 2, h - 18 - stick / 2),
+        lowRight,
         (k) => _Stick(
           size: stick * k,
           onChanged: (x, y) {
