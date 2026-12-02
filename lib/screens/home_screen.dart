@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/console.dart';
 import '../services/app_state.dart';
 import '../ui/glass.dart';
+import '../widgets/stats_overlay.dart';
 import '../widgets/console_card.dart';
 import '../widgets/psn_account_card.dart';
 import 'logs_screen.dart';
@@ -73,6 +74,15 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (mounted) state.startDiscovery();
+    final used = state.lastSessionData;
+    state.lastSessionData = null;
+    if (used != null && used >= 1e6 && mounted) {
+      showGlassToast(
+        context,
+        'Session terminée · ${StatsOverlay.formatData(used)} utilisés${state.lastSessionMobile ? ' en données mobiles' : ''}',
+        icon: Icons.data_usage_rounded,
+      );
+    }
   }
 
   void _wake(RegisteredConsole c) {

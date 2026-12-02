@@ -5,9 +5,18 @@ import 'package:playbridge_core/playbridge_core.dart';
 import '../ui/glass.dart';
 
 class StatsOverlay extends StatelessWidget {
-  const StatsOverlay({super.key, required this.stats});
+  const StatsOverlay({super.key, required this.stats, this.dataBytes = 0});
 
   final StreamStats stats;
+
+  /// Data received since the start of the session (estimate).
+  final double dataBytes;
+
+  static String formatData(double bytes) {
+    final mb = bytes / 1e6;
+    if (mb < 1000) return '${mb.toStringAsFixed(0)} Mo';
+    return '${(mb / 1000).toStringAsFixed(2).replaceAll('.', ',')} Go';
+  }
 
   Widget _item(String label, String value, {Color? color}) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -43,6 +52,7 @@ class StatsOverlay extends StatelessWidget {
           _item('DÉBIT', '${stats.bitrateMbps.toStringAsFixed(1)} Mb/s'),
           _item('LATENCE', '${stats.rttMs.toStringAsFixed(0)} ms', color: rttColor),
           _item('AUDIO', '${stats.audioLatencyMs.toStringAsFixed(0)} ms'),
+          _item('DONNÉES', formatData(dataBytes)),
           _item('PERDUES', '${stats.framesLost}', color: stats.framesLost > 0 ? G.orange : null),
         ],
       ),

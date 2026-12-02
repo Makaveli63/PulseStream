@@ -5,6 +5,7 @@ import 'package:playbridge_core/playbridge_core.dart';
 import '../models/settings.dart';
 import '../services/app_state.dart';
 import '../ui/glass.dart';
+import '../widgets/stats_overlay.dart';
 import '../util/bytes.dart';
 import '../widgets/psn_account_card.dart';
 import '../widgets/lens.dart';
@@ -175,6 +176,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: s.internetBitrateKbps.toDouble(),
               onChanged: (v) => _update(() => s.internetBitrateKbps = v.round()),
             ),
+            Builder(builder: (context) {
+              final u = AppState.instance.dataUsageThisMonth;
+              return GlassRow(
+                icon: Icons.data_usage_rounded,
+                iconColor: G.green,
+                title: 'Données utilisées ce mois-ci',
+                subtitle: '${StatsOverlay.formatData(u.mobile + u.other)} au total · '
+                    '${StatsOverlay.formatData(u.mobile)} en données mobiles (estimation)',
+                trailing: GlassButton(
+                  label: 'Remettre à zéro',
+                  onTap: () => setState(AppState.instance.resetDataUsage),
+                ),
+              );
+            }),
             GlassRow(
               icon: Icons.memory_rounded,
               iconColor: G.green,

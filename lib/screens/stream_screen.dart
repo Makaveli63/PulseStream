@@ -133,6 +133,11 @@ class _StreamScreenState extends State<StreamScreen> {
     _padSub?.cancel();
     _sub?.cancel();
     _statsTimer?.cancel();
+    if (_dataBytes > 0) {
+      state.addDataUsage(_dataBytes, mobile: _onMobileData);
+      state.lastSessionData = _dataBytes;
+      state.lastSessionMobile = _onMobileData;
+    }
     _keyboard.reset();
     if (_sessionRunning) core.stopSession();
     core.disposeVideoTexture();
@@ -341,6 +346,8 @@ class _StreamScreenState extends State<StreamScreen> {
         _statsTimer = Timer.periodic(const Duration(seconds: 1), (_) {
           if (!mounted) return;
           final s = core.stats();
+          // data used: measured video bitrate + ~0.1 Mb/s of audio and control
+          if (s.running) _dataBytes += (s.bitrateMbps + 0.1) * 1e6 / 8;
           final lost = s.framesLost - _stats.framesLost;
           _recentLoss = (_recentLoss * 0.6) + (lost > 0 ? lost : 0);
           setState(() => _stats = s);
@@ -601,6 +608,7 @@ class _StreamScreenState extends State<StreamScreen> {
   }
 
   DateTime? _sessionStart;
+  double _dataBytes = 0; // received since the screen opened (estimate)
   double _recentLoss = 0; // decaying count of lost frames
 
   /// 0 = good, 1 = average, 2 = poor
@@ -653,7 +661,7 @@ class _StreamScreenState extends State<StreamScreen> {
                             const SizedBox(height: 2),
                             Text(
                               _phase == _Phase.streaming
-                                  ? '${state.settings.resolution.label} · ${state.settings.fps} i/s · ${const ['Connexion excellente', 'Connexion moyenne', 'Connexion faible'][_quality]}${_playTime.isEmpty ? '' : ' · en jeu depuis $_playTime'}'
+                                  ? '${state.settings.resolution.label} · ${state.settings.fps} i/s · ${const ['Connexion excellente', 'Connexion moyenne', 'Connexion faible'][_quality]}${_playTime.isEmpty ? '' : ' · en jeu depuis $_playTime'} · ${StatsOverlay.formatData(_dataBytes)} utilisés'
                                   : _status,
                               style: G.caption,
                             ),
@@ -833,7 +841,7 @@ class _StreamScreenState extends State<StreamScreen> {
         left: _touchVisible ? 0 : 12,
         right: _touchVisible ? 0 : null,
         top: 12,
-        child: IgnorePointer(child: Align(alignment: _touchVisible ? Alignment.topCenter : Alignment.topLeft, child: StatsOverlay(stats: _stats))),
+        child: IgnorePointer(child: Align(alignment: _touchVisible ? Alignment.topCenter : Alignment.topLeft, child: StatsOverlay(stats: _stats, dataBytes: _dataBytes))),
       ),
     // the on-screen controller has its own menu button
     if (_phase != _Phase.ended && !(_phase == _Phase.streaming && (_showTouch || _editingTouch) && !_touchHidden))

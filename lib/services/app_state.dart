@@ -31,6 +31,7 @@ class AppState extends ChangeNotifier {
   static const _kPsn = 'psn_v1';
   static const _kPsnApp = 'psn_app_v1';
   static const _kPsnDuid = 'psn_duid_v1';
+  static const _kData = 'data_usage_v1';
 
   final core = PulseStreamCore.instance;
   late SharedPreferences _prefs;
@@ -374,6 +375,44 @@ class AppState extends ChangeNotifier {
           ].whereType<GameInfo>().where((g) => g.bestImage != null).toList()
           ..sort((a, b) => (b.playedAt ?? DateTime(2000)).compareTo(a.playedAt ?? DateTime(2000)));
     return games.firstOrNull;
+  }
+
+  // ------------------------------------------------------------ data usage
+
+  /// Data used by Remote Play this month (estimate): [mobile, other] bytes.
+  String get _month => DateTime.now().toIso8601String().substring(0, 7);
+
+  ({double mobile, double other}) get dataUsageThisMonth {
+    try {
+      final j = jsonDecode(_prefs.getString(_kData) ?? '{}') as Map<String, dynamic>;
+      if (j['month'] != _month) return (mobile: 0, other: 0);
+      return (mobile: (j['mobile'] as num? ?? 0).toDouble(), other: (j['other'] as num? ?? 0).toDouble());
+    } catch (_) {
+      return (mobile: 0, other: 0);
+    }
+  }
+
+  /// Bytes used by the last session, shown once back on the home screen.
+  double? lastSessionData;
+  bool lastSessionMobile = false;
+
+  void addDataUsage(double bytes, {required bool mobile}) {
+    if (bytes <= 0) return;
+    final u = dataUsageThisMonth;
+    _prefs.setString(
+      _kData,
+      jsonEncode({
+        'month': _month,
+        'mobile': u.mobile + (mobile ? bytes : 0),
+        'other': u.other + (mobile ? 0 : bytes),
+      }),
+    );
+    notifyListeners();
+  }
+
+  void resetDataUsage() {
+    _prefs.remove(_kData);
+    notifyListeners();
   }
 
   /// A console paired on the home network (PIN) does not know its PSN id:
