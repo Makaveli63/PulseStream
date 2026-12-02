@@ -184,16 +184,8 @@ abstract final class PsnAuth {
       if (fqdn == null) return out..add('Diagnostic PSN : serveraddr sans adresse ${cut(addr)}');
 
       // Same handshake as chiaki, then variants, to find what Sony accepts.
-      final variants = <String, Map<String, String?>>{
-        'chiaki': {},
-        'sans protocole': {'Sec-WebSocket-Protocol': null},
-        'appli 8.5': {'X-PSN-APP-VER': 'RemotePlay/8.5.0'},
-        'Windows 11': {'X-PSN-OS-VER': 'Windows/10.0.22631', 'X-PSN-APP-VER': 'RemotePlay/8.5.0'},
-        'Android': {'X-PSN-OS-VER': 'Android/14', 'X-PSN-APP-VER': 'RemotePlay/8.5.0', 'User-Agent': 'okhttp/4.12.0'},
-        'iOS': {'X-PSN-OS-VER': 'iOS/18.0', 'X-PSN-APP-VER': 'RemotePlay/8.5.0', 'User-Agent': 'RemotePlay/8.5.0'},
-        'reconnexion': {'X-PSN-RECONNECTION': 'true'},
-        'protocole 2.0': {'X-PSN-PROTOCOL-VERSION': '2.0'},
-      };
+      // One request only: every attempt counts against Sony's rate limit.
+      final variants = <String, Map<String, String?>>{'chiaki': {}};
       var i = 0;
       for (final v in variants.entries) {
         i++;
