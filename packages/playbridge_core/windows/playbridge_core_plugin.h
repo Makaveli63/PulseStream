@@ -29,6 +29,7 @@ class PlaybridgeCorePlugin : public flutter::Plugin {
   const FlutterDesktopPixelBuffer* CopyPixelBuffer(size_t width, size_t height);
   void DisposeVideo();
   void SetFullscreen(bool fullscreen);
+  flutter::EncodableValue SetDualScreen(bool on);
   static void OnFrame(void* user);
 
   flutter::PluginRegistrarWindows* registrar_;
@@ -43,6 +44,10 @@ class PlaybridgeCorePlugin : public flutter::Plugin {
   bool fullscreen_ = false;
   LONG_PTR saved_style_ = 0;
   RECT saved_rect_{};
+
+  bool dual_ = false;
+  LONG_PTR dual_saved_style_ = 0;
+  RECT dual_saved_rect_{};
 };
 
 }  // namespace playbridge_core

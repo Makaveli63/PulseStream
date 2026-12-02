@@ -8,6 +8,7 @@
 #include <flutter/standard_method_codec.h>
 
 #include <cstring>
+#include <vector>
 
 #include "pb_core.h"
 
@@ -85,6 +86,66 @@ void PlaybridgeCorePlugin::SetFullscreen(bool fullscreen) {
   fullscreen_ = fullscreen;
 }
 
+namespace {
+struct MonitorEntry {
+  HMONITOR monitor;
+  RECT rect;
+};
+
+BOOL CALLBACK CollectMonitor(HMONITOR monitor, HDC, LPRECT rect, LPARAM data) {
+  reinterpret_cast<std::vector<MonitorEntry>*>(data)->push_back({monitor, *rect});
+  return TRUE;
+}
+
+flutter::EncodableValue RectValue(double x, double y, double w, double h) {
+  return flutter::EncodableValue(flutter::EncodableMap{
+      {flutter::EncodableValue("x"), flutter::EncodableValue(x)},
+      {flutter::EncodableValue("y"), flutter::EncodableValue(y)},
+      {flutter::EncodableValue("w"), flutter::EncodableValue(w)},
+      {flutter::EncodableValue("h"), flutter::EncodableValue(h)},
+  });
+}
+}  // namespace
+
+flutter::EncodableValue PlaybridgeCorePlugin::SetDualScreen(bool on) {
+  flutter::EncodableList list;
+  auto* view = registrar_->GetView();
+  if (!view) return flutter::EncodableValue(list);
+  HWND hwnd = GetAncestor(view->GetNativeWindow(), GA_ROOT);
+  if (!hwnd) return flutter::EncodableValue(list);
+  std::vector<MonitorEntry> monitors;
+  EnumDisplayMonitors(nullptr, nullptr, CollectMonitor, reinterpret_cast<LPARAM>(&monitors));
+  if (on && monitors.size() >= 2) {
+    if (fullscreen_) SetFullscreen(false);
+    HMONITOR current = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+    RECT all = monitors[0].rect;
+    for (const auto& m : monitors) UnionRect(&all, &all, &m.rect);
+    if (!dual_) {
+      dual_saved_style_ = GetWindowLongPtr(hwnd, GWL_STYLE);
+      GetWindowRect(hwnd, &dual_saved_rect_);
+    }
+    SetWindowLongPtr(hwnd, GWL_STYLE, dual_saved_style_ & ~(WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZE));
+    SetWindowPos(hwnd, HWND_TOP, all.left, all.top, all.right - all.left, all.bottom - all.top,
+                 SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    dual_ = true;
+    const double scale = GetDpiForWindow(hwnd) / 96.0;
+    for (int pass = 0; pass < 2; pass++) {
+      for (const auto& m : monitors) {
+        if ((pass == 0) != (m.monitor == current)) continue;
+        list.push_back(RectValue((m.rect.left - all.left) / scale, (m.rect.top - all.top) / scale,
+                                 (m.rect.right - m.rect.left) / scale, (m.rect.bottom - m.rect.top) / scale));
+      }
+    }
+  } else if (!on && dual_) {
+    SetWindowLongPtr(hwnd, GWL_STYLE, dual_saved_style_);
+    SetWindowPos(hwnd, nullptr, dual_saved_rect_.left, dual_saved_rect_.top,
+                 dual_saved_rect_.right - dual_saved_rect_.left, dual_saved_rect_.bottom - dual_saved_rect_.top,
+                 SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    dual_ = false;
+  }
+  return flutter::EncodableValue(list);
+}
+
 void PlaybridgeCorePlugin::HandleMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call,
                                             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
   const std::string& method = call.method_name();
@@ -102,6 +163,9 @@ void PlaybridgeCorePlugin::HandleMethodCall(const flutter::MethodCall<flutter::E
     const auto* on = std::get_if<bool>(call.arguments());
     SetFullscreen(on && *on);
     result->Success();
+  } else if (method == "setDualScreen") {
+    const auto* on = std::get_if<bool>(call.arguments());
+    result->Success(SetDualScreen(on && *on));
   } else if (method == "setKeepScreenOn") {
     const auto* on = std::get_if<bool>(call.arguments());
     SetThreadExecutionState(on && *on ? (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) : ES_CONTINUOUS);

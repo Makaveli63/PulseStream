@@ -15,6 +15,7 @@ import '../services/app_state.dart';
 import '../util/bytes.dart';
 import '../ui/glass.dart';
 import '../widgets/game_backdrop.dart';
+import '../widgets/lens.dart';
 import '../widgets/stats_overlay.dart';
 import '../widgets/touch_controls.dart';
 
@@ -128,6 +129,7 @@ class _StreamScreenState extends State<StreamScreen> {
   @override
   void dispose() {
     _applyGyro(false);
+    if (_screens.isNotEmpty) core.setDualScreen(false);
     _padSub?.cancel();
     _sub?.cancel();
     _statsTimer?.cancel();
@@ -318,6 +320,7 @@ class _StreamScreenState extends State<StreamScreen> {
       case 'connected':
         _sessionStart ??= DateTime.now();
         _applyGyro(true);
+        _applyDualScreen(true);
         setState(() => _phase = _Phase.streaming);
         _statsTimer?.cancel();
         _statsTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -484,6 +487,18 @@ class _StreamScreenState extends State<StreamScreen> {
   bool _editingTouch = false;
   bool _touchHidden = false;
 
+  // map / lens
+  late bool _lensOn = state.settings.lensMode != 0;
+  bool _editingLens = false;
+  List<Rect> _screens = const [];
+
+  Future<void> _applyDualScreen(bool on) async {
+    if (state.isMobile) return;
+    final wanted = on && _lensOn && state.settings.lensMode == 2;
+    final screens = await core.setDualScreen(wanted);
+    if (mounted) setState(() => _screens = screens);
+  }
+
   // automatic quality
   Resolution? _resCap;
   Resolution? _currentRes;
@@ -554,6 +569,7 @@ class _StreamScreenState extends State<StreamScreen> {
     await file.writeAsBytes(png.buffer.asUint8List());
     return file.path;
   }
+
   DateTime? _sessionStart;
   double _recentLoss = 0; // decaying count of lost frames
 
@@ -624,6 +640,18 @@ class _StreamScreenState extends State<StreamScreen> {
                     _QuickAction(icon: Icons.keyboard_rounded, label: 'Texte', onTap: () => close(_openKeyboard)),
                     _QuickAction(icon: Icons.photo_camera_rounded, label: 'Capture', onTap: () => close(_screenshot)),
                     _QuickAction(
+                      icon: _lensOn ? Icons.map_rounded : Icons.map_outlined,
+                      label: 'Carte',
+                      onTap: () => close(() {
+                        setState(() {
+                          _lensOn = !_lensOn;
+                          if (_lensOn && state.settings.lensMode == 0) state.settings.lensMode = state.isMobile ? 1 : 2;
+                        });
+                        state.saveSettings();
+                        _applyDualScreen(true);
+                      }),
+                    ),
+                    _QuickAction(
                       icon: Icons.bedtime_rounded,
                       label: 'Mode repos',
                       onTap: () => close(core.sleepConsole),
@@ -650,6 +678,14 @@ class _StreamScreenState extends State<StreamScreen> {
                   ),
                 ),
                 GlassRow(
+                  icon: Icons.crop_free_rounded,
+                  iconColor: const Color(0xFF30D158),
+                  title: 'Zone de la carte',
+                  subtitle: 'Choisir la partie de l’image à agrandir',
+                  trailing: const Icon(Icons.chevron_right_rounded, color: G.tertiary),
+                  onTap: () => close(() => setState(() => _editingLens = true)),
+                ),
+                GlassRow(
                   icon: Icons.dashboard_customize_rounded,
                   iconColor: const Color(0xFFFF9F0A),
                   title: 'Personnaliser la manette',
@@ -668,7 +704,9 @@ class _StreamScreenState extends State<StreamScreen> {
                       if (!mounted) return;
                       setState(() => _micOn = v && ok);
                       setSheet(() {});
-                      if (v && !ok) showGlassToast(context, 'Micro indisponible ou refusé', icon: Icons.mic_off_rounded);
+                      if (v && !ok) {
+                        showGlassToast(context, 'Micro indisponible ou refusé', icon: Icons.mic_off_rounded);
+                      }
                     },
                   ),
                 ),
@@ -729,6 +767,73 @@ class _StreamScreenState extends State<StreamScreen> {
 
   // ------------------------------------------------------------------ UI
 
+  List<Widget> _overlays() => [
+    if (_phase == _Phase.connecting || _phase == _Phase.waking)
+      _Connecting(
+        status: _status,
+        waking: _phase == _Phase.waking,
+        name: widget.name,
+        ps5: widget.ps5,
+        art: widget.console?.lastGame?.bestImage ?? state.heroGame?.bestImage,
+      ),
+    if (_phase == _Phase.ended)
+      _Ended(message: _error ?? 'Session terminée', onRetry: _start, onBack: () => Navigator.of(context).pop()),
+    if (_phase == _Phase.streaming && (_showTouch || _editingTouch))
+      TouchControls(
+        settings: state.settings,
+        editing: _editingTouch,
+        onMenu: _openMenu,
+        onHiddenChanged: (h) => setState(() => _touchHidden = h),
+        onEditDone: () {
+          setState(() => _editingTouch = false);
+          state.saveSettings();
+        },
+      ),
+    if (_phase == _Phase.streaming && !_showStats && _quality > 0)
+      Positioned(top: 12, right: 12, child: _QualityBadge(poor: _quality == 2)),
+    if (_phase == _Phase.streaming && _showStats) Positioned(left: 12, top: 12, child: StatsOverlay(stats: _stats)),
+    // the on-screen controller has its own menu button
+    if (_phase != _Phase.ended && !(_phase == _Phase.streaming && (_showTouch || _editingTouch) && !_touchHidden))
+      Positioned(
+        top: 6,
+        left: 0,
+        right: 0,
+        child: Center(
+          child: Opacity(
+            opacity: _phase == _Phase.streaming ? 0.75 : 1,
+            child: GlassIconButton(icon: Icons.more_horiz_rounded, size: 40, tooltip: 'Menu (Échap)', onTap: _openMenu),
+          ),
+        ),
+      ),
+    if (_editingLens)
+      Positioned(
+        bottom: 24,
+        left: 0,
+        right: 0,
+        child: Center(
+          child: GlassPanel(
+            radius: 22,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Placez le cadre sur la mini-carte', style: G.callout),
+                const SizedBox(width: 14),
+                GlassButton(
+                  label: 'Terminé',
+                  prominent: true,
+                  onTap: () {
+                    setState(() => _editingLens = false);
+                    state.saveSettings();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final stretch = state.settings.stretch;
@@ -745,65 +850,19 @@ class _StreamScreenState extends State<StreamScreen> {
         onKeyEvent: _onKey,
         child: Scaffold(
           backgroundColor: Colors.black,
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (_phase == _Phase.streaming)
-                stretch
-                    ? SizedBox.expand(child: texture)
-                    : Center(
-                        child: AspectRatio(aspectRatio: 16 / 9, child: texture),
-                      ),
-              if (_phase == _Phase.connecting || _phase == _Phase.waking)
-                _Connecting(
-                  status: _status,
-                  waking: _phase == _Phase.waking,
-                  name: widget.name,
-                  ps5: widget.ps5,
-                  art: widget.console?.lastGame?.bestImage ?? state.heroGame?.bestImage,
-                ),
-              if (_phase == _Phase.ended)
-                _Ended(
-                  message: _error ?? 'Session terminée',
-                  onRetry: _start,
-                  onBack: () => Navigator.of(context).pop(),
-                ),
-              if (_phase == _Phase.streaming && (_showTouch || _editingTouch))
-                TouchControls(
+          body: _phase == _Phase.streaming && _textureId != null
+              ? LensStage(
+                  video: () => texture,
+                  lensVideo: () => Texture(textureId: _textureId!, filterQuality: FilterQuality.medium),
                   settings: state.settings,
-                  editing: _editingTouch,
-                  onMenu: _openMenu,
-                  onHiddenChanged: (h) => setState(() => _touchHidden = h),
-                  onEditDone: () {
-                    setState(() => _editingTouch = false);
-                    state.saveSettings();
-                  },
-                ),
-              if (_phase == _Phase.streaming && !_showStats && _quality > 0)
-                Positioned(top: 12, right: 12, child: _QualityBadge(poor: _quality == 2)),
-              if (_phase == _Phase.streaming && _showStats)
-                Positioned(left: 12, top: 12, child: StatsOverlay(stats: _stats)),
-              // the on-screen controller has its own menu button
-              if (_phase != _Phase.ended &&
-                  !(_phase == _Phase.streaming && (_showTouch || _editingTouch) && !_touchHidden))
-                Positioned(
-                  top: 6,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: Opacity(
-                      opacity: _phase == _Phase.streaming ? 0.75 : 1,
-                      child: GlassIconButton(
-                        icon: Icons.more_horiz_rounded,
-                        size: 40,
-                        tooltip: 'Menu (Échap)',
-                        onTap: _openMenu,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+                  screens: _screens,
+                  lensOn: _lensOn,
+                  editing: _editingLens,
+                  stretch: stretch,
+                  onChanged: state.saveSettings,
+                  overlay: Stack(fit: StackFit.expand, children: _overlays()),
+                )
+              : Stack(fit: StackFit.expand, children: _overlays()),
         ),
       ),
     );

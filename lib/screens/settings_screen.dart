@@ -7,6 +7,8 @@ import '../services/app_state.dart';
 import '../ui/glass.dart';
 import '../util/bytes.dart';
 import '../widgets/psn_account_card.dart';
+import '../widgets/lens.dart';
+import 'lens_preview_screen.dart';
 import 'remap_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -391,6 +393,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: 'Reprendre au lancement',
               subtitle: 'Se connecte directement à la dernière console, comme le PS Portal',
               trailing: GlassSwitch(value: s.autoResume, onChanged: (v) => _update(() => s.autoResume = v)),
+            ),
+          ],
+        ),
+        GlassSection(
+          header: 'Carte (loupe)',
+          footer: state.isMobile
+              ? 'Agrandit la mini-carte du jeu en temps réel pendant que vous jouez.'
+              : 'Double écran : le jeu sur un écran, la carte agrandie en direct sur l’autre.',
+          children: [
+            _segmentRow<int>(
+              'Affichage',
+              s.lensMode,
+              [0, 1, 2],
+              (m) => m == 2 && state.isMobile ? 'Écran partagé' : AppSettings.lensModeLabels[m],
+              (m) => _update(() => s.lensMode = m),
+            ),
+            _segmentRow<int>(
+              'Zone agrandie',
+              LensPreset.all.indexWhere(
+                (p) =>
+                    (p.region.left - s.lensRegion[0]).abs() < 0.002 && (p.region.top - s.lensRegion[1]).abs() < 0.002,
+              ),
+              [for (var i = 0; i < LensPreset.all.length; i++) i],
+              (i) => const ['Bas G.', 'Bas D.', 'Haut G.', 'Haut D.', 'Centre'][i],
+              (i) => _update(() {
+                final r = LensPreset.all[i].region;
+                s.lensRegion = [r.left, r.top, r.width, r.height];
+              }),
+            ),
+            GlassRow(
+              icon: Icons.map_rounded,
+              iconColor: G.green,
+              title: 'Tester l’affichage',
+              subtitle: 'Aperçu avec une image de démonstration, zone réglable',
+              trailing: const Icon(Icons.chevron_right_rounded, color: G.tertiary),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LensPreviewScreen())),
             ),
           ],
         ),

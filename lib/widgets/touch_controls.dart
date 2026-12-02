@@ -219,12 +219,7 @@ class _TouchControlsState extends State<TouchControls> {
           onPress: (d) => _button(PBButtons.l3, d),
         ),
       ),
-      _Element(
-        'face',
-        Size(unit * 3, unit * 3),
-        highRight,
-        (k) => _FaceButtons(size: unit * k, onChanged: _button),
-      ),
+      _Element('face', Size(unit * 3, unit * 3), highRight, (k) => _FaceButtons(size: unit * k, onChanged: _button)),
       _Element(
         'rstick',
         Size(stick, stick),

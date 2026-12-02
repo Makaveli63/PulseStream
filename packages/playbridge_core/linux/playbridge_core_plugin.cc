@@ -81,6 +81,9 @@ struct _PlaybridgeCorePlugin {
   FlPluginRegistrar* registrar;
   FlTextureRegistrar* textures;
   PbVideoTexture* video;
+  // dual screen: window stretched over every monitor
+  gboolean dual;
+  gint saved_x, saved_y, saved_w, saved_h;
 };
 
 G_DEFINE_TYPE(PlaybridgeCorePlugin, playbridge_core_plugin, g_object_get_type())
@@ -103,6 +106,62 @@ static void dispose_video(PlaybridgeCorePlugin* self) {
   fl_texture_registrar_unregister_texture(self->textures, FL_TEXTURE(self->video));
   g_object_unref(self->video);
   self->video = nullptr;
+}
+
+static FlValue* rect_value(int x, int y, int w, int h) {
+  FlValue* m = fl_value_new_map();
+  fl_value_set_string_take(m, "x", fl_value_new_float(x));
+  fl_value_set_string_take(m, "y", fl_value_new_float(y));
+  fl_value_set_string_take(m, "w", fl_value_new_float(w));
+  fl_value_set_string_take(m, "h", fl_value_new_float(h));
+  return m;
+}
+
+/** Stretches the window over all monitors (or restores it). Returns the
+ *  monitors in window coordinates, the one holding the window first. */
+static FlValue* set_dual_screen(PlaybridgeCorePlugin* self, gboolean on) {
+  FlValue* list = fl_value_new_list();
+  GtkWindow* window = get_window(self);
+  if (!window) return list;
+  GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+  int n = gdk_display_get_n_monitors(display);
+  if (on && n >= 2) {
+    GdkWindow* gdk_window = gtk_widget_get_window(GTK_WIDGET(window));
+    GdkMonitor* current = gdk_window ? gdk_display_get_monitor_at_window(display, gdk_window) : nullptr;
+    GdkRectangle all = {0, 0, 0, 0};
+    std::vector<GdkRectangle> rects;
+    for (int i = 0; i < n; i++) {
+      GdkRectangle g;
+      gdk_monitor_get_geometry(gdk_display_get_monitor(display, i), &g);
+      if (i == 0) all = g; else gdk_rectangle_union(&all, &g, &all);
+      rects.push_back(g);
+    }
+    if (!self->dual) {
+      gtk_window_get_position(window, &self->saved_x, &self->saved_y);
+      gtk_window_get_size(window, &self->saved_w, &self->saved_h);
+    }
+    gtk_window_unfullscreen(window);
+    gtk_window_unmaximize(window);
+    gtk_window_set_decorated(window, FALSE);
+    gtk_window_move(window, all.x, all.y);
+    gtk_window_resize(window, all.width, all.height);
+    self->dual = TRUE;
+    // monitor of the window first (the game), then the others
+    for (int pass = 0; pass < 2; pass++) {
+      for (int i = 0; i < n; i++) {
+        bool is_current = gdk_display_get_monitor(display, i) == current || (!current && i == 0);
+        if ((pass == 0) != is_current) continue;
+        const GdkRectangle& g = rects[i];
+        fl_value_append_take(list, rect_value(g.x - all.x, g.y - all.y, g.width, g.height));
+      }
+    }
+  } else if (!on && self->dual) {
+    gtk_window_set_decorated(window, TRUE);
+    gtk_window_resize(window, self->saved_w, self->saved_h);
+    gtk_window_move(window, self->saved_x, self->saved_y);
+    self->dual = FALSE;
+  }
+  return list;
 }
 
 static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
@@ -131,6 +190,9 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
         gtk_window_unfullscreen(window);
     }
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "setDualScreen") == 0) {
+    gboolean on = args && fl_value_get_type(args) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(args);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(set_dual_screen(self, on)));
   } else if (strcmp(method, "setKeepScreenOn") == 0 || strcmp(method, "rumble") == 0 ||
              strcmp(method, "setGamepadCapture") == 0) {
     // Not needed on Linux (SDL handles rumble natively).
@@ -151,7 +213,10 @@ static void playbridge_core_plugin_class_init(PlaybridgeCorePluginClass* klass) 
   G_OBJECT_CLASS(klass)->dispose = playbridge_core_plugin_dispose;
 }
 
-static void playbridge_core_plugin_init(PlaybridgeCorePlugin* self) { self->video = nullptr; }
+static void playbridge_core_plugin_init(PlaybridgeCorePlugin* self) {
+  self->video = nullptr;
+  self->dual = FALSE;
+}
 
 void playbridge_core_plugin_register_with_registrar(FlPluginRegistrar* registrar) {
   auto* plugin = PLAYBRIDGE_CORE_PLUGIN(g_object_new(playbridge_core_plugin_get_type(), nullptr));

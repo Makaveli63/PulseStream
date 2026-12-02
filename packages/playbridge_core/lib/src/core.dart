@@ -516,6 +516,27 @@ class PulseStreamCore {
 
   Future<void> disposeVideoTexture() => _channel.invokeMethod('disposeVideoTexture');
   Future<void> setFullscreen(bool on) => _channel.invokeMethod('setFullscreen', on);
+
+  /// Desktop: stretches the window over every monitor (dual screen) and
+  /// returns them in window coordinates, the one of the window first. Empty
+  /// with a single monitor or when [on] is false (window restored).
+  Future<List<Rect>> setDualScreen(bool on) async {
+    if (Platform.isAndroid || Platform.isIOS) return const [];
+    try {
+      final list = await _channel.invokeMethod<List<Object?>>('setDualScreen', on) ?? const [];
+      return [
+        for (final m in list.whereType<Map<Object?, Object?>>())
+          Rect.fromLTWH(
+            (m['x'] as num).toDouble(),
+            (m['y'] as num).toDouble(),
+            (m['w'] as num).toDouble(),
+            (m['h'] as num).toDouble(),
+          ),
+      ];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
   Future<void> setKeepScreenOn(bool on) => _channel.invokeMethod('setKeepScreenOn', on);
   Future<void> setGamepadCapture(bool on) => _channel.invokeMethod('setGamepadCapture', on);
   Future<void> setSwapConfirm(bool on) async {

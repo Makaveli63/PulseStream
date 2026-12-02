@@ -71,6 +71,11 @@ class AppSettings {
     s.stickFlags = j['stick_flags'] as int? ?? 0;
     s.comboShortcuts = j['combo_shortcuts'] as bool? ?? true;
     s.autoQuality = j['auto_quality'] as bool? ?? true;
+    s.lensMode = j['lens_mode'] as int? ?? 0;
+    final lr = j['lens_region'];
+    if (lr is List && lr.length == 4) s.lensRegion = [for (final v in lr) (v as num).toDouble()];
+    final lo = j['lens_overlay'];
+    if (lo is List && lo.length == 3) s.lensOverlay = [for (final v in lo) (v as num).toDouble()];
     s.lastConsoleMac = j['last_console'] as String?;
     return s;
   }
@@ -152,8 +157,24 @@ class AppSettings {
   /// Target of each button (index = source, see [remapNames]); null = default.
   List<int>? remap;
   static const remapNames = [
-    'Croix', 'Rond', 'Carré', 'Triangle', 'Gauche', 'Droite', 'Haut', 'Bas', 'L1', 'R1', 'L3', 'R3',
-    'Options', 'Share', 'Pavé tactile', 'PS', 'L2', 'R2',
+    'Croix',
+    'Rond',
+    'Carré',
+    'Triangle',
+    'Gauche',
+    'Droite',
+    'Haut',
+    'Bas',
+    'L1',
+    'R1',
+    'L3',
+    'R3',
+    'Options',
+    'Share',
+    'Pavé tactile',
+    'PS',
+    'L2',
+    'R2',
   ];
   int stickFlags = 0;
 
@@ -162,6 +183,17 @@ class AppSettings {
 
   /// Lowers the resolution by itself when the connection stays poor.
   bool autoQuality = true;
+
+  // ---- map / lens (zoomed part of the picture, e.g. the GTA mini-map)
+  /// 0 off, 1 floating over the game, 2 dual screen (PC: second monitor)
+  int lensMode = 0;
+  static const lensModeLabels = ['Désactivée', 'Incrustée', 'Double écran'];
+
+  /// Region of the picture to enlarge: left, top, width, height (0..1).
+  List<double> lensRegion = [0.012, 0.745, 0.17, 0.235];
+
+  /// Floating lens: centre x, centre y (0..1 of the screen), width (0..1).
+  List<double> lensOverlay = [0.82, 0.3, 0.3];
 
   int get effectiveBitrate => bitrateKbps > 0 ? bitrateKbps : resolution.defaultBitrate;
 
@@ -203,6 +235,9 @@ class AppSettings {
     'stick_flags': stickFlags,
     'combo_shortcuts': comboShortcuts,
     'auto_quality': autoQuality,
+    'lens_mode': lensMode,
+    'lens_region': lensRegion,
+    'lens_overlay': lensOverlay,
     'last_console': lastConsoleMac,
   };
 }
