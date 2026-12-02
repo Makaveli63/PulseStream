@@ -39,6 +39,7 @@ typedef struct {
 } PBAppleVideo;
 
 static PBAppleVideo g;
+static int g_cb_errors = 0, g_decode_errors = 0; // logged at most 10 times per session
 static PBFrameListener g_listener = NULL;
 static void *g_listener_user = NULL;
 
@@ -89,8 +90,7 @@ static void output_callback(void *ref, void *frame_ref, OSStatus status, VTDecod
 	(void)duration;
 	if(status != noErr || !image)
 	{
-		static int errors = 0;
-		if(errors++ < 10)
+		if(g_cb_errors++ < 10)
 			CHIAKI_LOGE(&pb_log, "VideoToolbox decode error %d", (int)status);
 		return;
 	}
@@ -107,6 +107,8 @@ static void output_callback(void *ref, void *frame_ref, OSStatus status, VTDecod
 	if(old)
 		CVPixelBufferRelease(old);
 	g.presented++;
+	if(g.presented % 600 == 0)
+		CHIAKI_LOGI(&pb_log, "VideoToolbox: %llu frames decoded", (unsigned long long)g.presented);
 	PBFrameListener l = g_listener;
 	if(l)
 		l(g_listener_user);
@@ -226,7 +228,9 @@ ChiakiErrorCode pb_video_start(const PBVideoParams *params)
 	g.params = *params;
 	g.hevc = chiaki_codec_is_h265(params->codec);
 	g.presented = 0;
+	g_cb_errors = g_decode_errors = 0;
 	g.active = true;
+	CHIAKI_LOGI(&pb_log, "VideoToolbox: waiting for %s stream", g.hevc ? "HEVC" : "H.264");
 	return CHIAKI_ERR_SUCCESS;
 }
 
@@ -329,8 +333,7 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 	CFRelease(sample);
 	if(st != noErr)
 	{
-		static int errors = 0;
-		if(errors++ < 10)
+		if(g_decode_errors++ < 10)
 			CHIAKI_LOGE(&pb_log, "VTDecompressionSessionDecodeFrame failed (%d)", (int)st);
 	}
 	if(st == kVTInvalidSessionErr)
