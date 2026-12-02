@@ -350,6 +350,9 @@ class _StreamScreenState extends State<StreamScreen> {
             _start();
             return;
           }
+          if (_viaPsn && (e.get<String>('reason_str') ?? '').contains('PSN Connection Failed')) {
+            state.psnDiagnose();
+          }
           final remote = e.get<String>('remote_str');
           _fail(_quitMessage(e.get<String>('reason_str') ?? 'Session terminée', remote));
         } else if (mounted) {

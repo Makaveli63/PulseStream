@@ -139,6 +139,78 @@ abstract final class PsnAuth {
     }
   }
 
+  /// Checks why Sony refuses the Remote Play push channel and returns
+  /// readable lines for the journal: token scopes, then the HTTP answer of
+  /// the push server to the same handshake chiaki sends.
+  static Future<List<String>> diagnosePush(String token) async {
+    final out = <String>[];
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    String cut(String s) {
+      final t = s.replaceAll(RegExp(r'\s+'), ' ');
+      return t.length > 300 ? t.substring(0, 300) : t;
+    }
+    try {
+      final infoReq = await client.getUrl(Uri.parse('$_tokenUrl/${Uri.encodeComponent(token)}'));
+      infoReq.headers.set(HttpHeaders.authorizationHeader, _basic);
+      final infoRes = await infoReq.close();
+      final info = await infoRes.transform(utf8.decoder).join();
+      if (infoRes.statusCode == 200) {
+        final j = jsonDecode(info) as Map<String, dynamic>;
+        out.add(
+          'Diagnostic PSN : jeton valide, expire dans ${j['expiration'] ?? j['expires_in'] ?? '?'} s, '
+          'client ${j['client_id'] ?? '?'}, droits : ${j['scopes'] ?? j['scope'] ?? '?'}',
+        );
+      } else {
+        out.add('Diagnostic PSN : jeton refusé par Sony (${infoRes.statusCode}) ${cut(info)}');
+      }
+
+      final addrReq = await client.getUrl(
+        Uri.parse(
+          'https://mobile-pushcl.np.communication.playstation.net/np/serveraddr'
+          '?version=2.1&fields=keepAliveStatus&keepAliveStatusType=3',
+        ),
+      );
+      addrReq.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
+        ..set('Accept-Language', 'jp');
+      final addrRes = await addrReq.close();
+      final addr = await addrRes.transform(utf8.decoder).join();
+      if (addrRes.statusCode != 200) {
+        out.add('Diagnostic PSN : serveraddr ${addrRes.statusCode} ${cut(addr)}');
+        return out;
+      }
+      final fqdn = (jsonDecode(addr) as Map<String, dynamic>)['fqdn'] as String?;
+      if (fqdn == null) return out..add('Diagnostic PSN : serveraddr sans adresse ${cut(addr)}');
+
+      final key = base64.encode(List<int>.generate(16, (i) => (DateTime.now().microsecond * (i + 7)) & 0xff));
+      final wsReq = await client.getUrl(Uri.parse('https://$fqdn/np/pushNotification'));
+      wsReq.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer $token')
+        ..set('Connection', 'Upgrade')
+        ..set('Upgrade', 'websocket')
+        ..set('Sec-WebSocket-Version', '13')
+        ..set('Sec-WebSocket-Key', key)
+        ..set('Sec-WebSocket-Protocol', 'np-pushpacket')
+        ..set(HttpHeaders.userAgentHeader, 'WebSocket++/0.8.2')
+        ..set('X-PSN-APP-TYPE', 'REMOTE_PLAY')
+        ..set('X-PSN-APP-VER', 'RemotePlay/1.0')
+        ..set('X-PSN-KEEP-ALIVE-STATUS-TYPE', '3')
+        ..set('X-PSN-OS-VER', 'Windows/10.0')
+        ..set('X-PSN-PROTOCOL-VERSION', '2.1')
+        ..set('X-PSN-RECONNECTION', 'false');
+      final wsRes = await wsReq.close();
+      final body = wsRes.statusCode == 101
+          ? ''
+          : await wsRes.transform(utf8.decoder).join().timeout(const Duration(seconds: 5), onTimeout: () => '');
+      out.add('Diagnostic PSN : canal push ($fqdn) répond ${wsRes.statusCode} ${cut(body)}');
+    } catch (e) {
+      out.add('Diagnostic PSN : $e');
+    } finally {
+      client.close(force: true);
+    }
+    return out;
+  }
+
   /// Gets a fresh access token from the refresh token.
   static Future<PsnTokens> refresh(String refreshToken) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);

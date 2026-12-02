@@ -266,6 +266,19 @@ class AppState extends ChangeNotifier {
     );
   }
 
+  /// Writes Sony's own answer to the push channel into the journal.
+  Future<void> psnDiagnose() async {
+    try {
+      final token = await psnAccessToken();
+      for (final line in await PsnAuth.diagnosePush(token)) {
+        logs.add(LogLine(line.contains(' 200 ') || line.contains(' 101 ') || line.contains('valide') ? 3 : 1, line));
+      }
+    } catch (e) {
+      logs.add(LogLine(1, 'Diagnostic PSN : $e'));
+    }
+    notifyListeners();
+  }
+
   /// A valid access token, refreshed when needed. Throws [PsnAuthException].
   Future<String> psnAccessToken({bool force = false}) async {
     final t = psnTokens;
