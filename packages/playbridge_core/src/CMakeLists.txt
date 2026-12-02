@@ -138,6 +138,17 @@ else()
 endif()
 
 add_subdirectory("${CHIAKI_DIR}/lib" "${CMAKE_CURRENT_BINARY_DIR}/chiaki-lib" EXCLUDE_FROM_ALL)
+# Certificate-chain recovery (Sony's push server): our copies of aia.c and
+# aia_openssl.c also find the CA bundle when curl reports none (mobile builds).
+get_target_property(PB_CHIAKI_SOURCES chiaki-lib SOURCES)
+list(FILTER PB_CHIAKI_SOURCES INCLUDE REGEX "aia_openssl\\.c$")
+if(PB_CHIAKI_SOURCES)
+	get_target_property(PB_CHIAKI_SOURCES chiaki-lib SOURCES)
+	list(FILTER PB_CHIAKI_SOURCES EXCLUDE REGEX "/aia(_openssl)?\\.c$")
+	list(APPEND PB_CHIAKI_SOURCES "${PB_SRC_DIR}/pb_aia.c" "${PB_SRC_DIR}/pb_aia_openssl.c")
+	set_property(TARGET chiaki-lib PROPERTY SOURCES ${PB_CHIAKI_SOURCES})
+	target_include_directories(chiaki-lib PRIVATE "${CHIAKI_DIR}/lib/src")
+endif()
 if(IOS)
 	target_include_directories(chiaki-lib PRIVATE ${PB_LIBEVENT_INCLUDE_DIRS})
 	target_link_libraries(chiaki-lib event_core_static)
