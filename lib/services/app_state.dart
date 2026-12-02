@@ -324,6 +324,7 @@ class AppState extends ChangeNotifier {
     _psnSub ??= core.psnDevices.listen((list) {
       psnDevicesLoading = false;
       psnDevices = list.devices;
+      _linkConsolesToPsn();
       psnDevicesError = list.error == null ? null : 'Impossible de récupérer vos consoles (${list.error}).';
       notifyListeners();
     });
@@ -373,6 +374,24 @@ class AppState extends ChangeNotifier {
           ].whereType<GameInfo>().where((g) => g.bestImage != null).toList()
           ..sort((a, b) => (b.playedAt ?? DateTime(2000)).compareTo(a.playedAt ?? DateTime(2000)));
     return games.firstOrNull;
+  }
+
+  /// A console paired on the home network (PIN) does not know its PSN id:
+  /// without it, away from home (4G/5G) the app would keep trying the home
+  /// address. Link it to the account console with the same name.
+  void _linkConsolesToPsn() {
+    var changed = false;
+    for (final c in consoles) {
+      if (c.duidHex != null && c.duidHex!.isNotEmpty) continue;
+      final matches = psnDevices
+          .where((d) => d.ps5 == c.ps5 && d.name.trim().toLowerCase() == c.nickname.trim().toLowerCase())
+          .where((d) => !consoles.any((o) => o.duidHex?.toLowerCase() == d.duidHex.toLowerCase()))
+          .toList();
+      if (matches.length != 1) continue;
+      c.duidHex = matches.single.duidHex;
+      changed = true;
+    }
+    if (changed) saveConsoles();
   }
 
   /// PSN consoles that are not paired with this device yet.
