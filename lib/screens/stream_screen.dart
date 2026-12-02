@@ -145,6 +145,9 @@ class _StreamScreenState extends State<StreamScreen> {
 
   String? _duidHex;
   bool _viaPsn = false;
+  bool _forcePsn = false; // set by the local -> PSN fallback
+  bool _triedPsnFallback = false;
+  bool get _everStreamed => _sessionStart != null;
 
   bool _onMobileData = false;
 
@@ -159,8 +162,8 @@ class _StreamScreenState extends State<StreamScreen> {
     final canPsn = _duidHex != null && state.psnSignedIn;
 
     // 1. Local network first (lowest latency), 2. PSN over the Internet.
-    _viaPsn = c == null;
-    if (c != null) {
+    _viaPsn = c == null || (_forcePsn && canPsn);
+    if (c != null && !_viaPsn) {
       final onLan = c.host.isNotEmpty && await _seenOnLan(c);
       if (!mounted) return;
       if (!onLan && canPsn) {
@@ -273,7 +276,11 @@ class _StreamScreenState extends State<StreamScreen> {
     }
     final seen = state.discoveredFor(c) != null;
     if (!seen) state.stopDiscovery();
-    return seen || c.manualHost;
+    if (seen) return true;
+    // A console added by IP (iPhone: no local discovery) is assumed to be on
+    // the home network, but never on 4G/5G: there the home address is
+    // unreachable and only PlayStation Network works.
+    return c.manualHost && !await core.isMobileData();
   }
 
   /// Wakes the console when it is in rest mode and waits until it's ready.
@@ -351,6 +358,14 @@ class _StreamScreenState extends State<StreamScreen> {
           // is no longer accepted: renew it and try once more.
           if (_viaPsn && (e.get<String>('reason_str') ?? '').contains('PSN Connection Failed')) {
             state.psnDiagnose();
+          }
+          // Local attempt failed (console not on this network after all):
+          // go through PlayStation Network once before giving up.
+          if (!_viaPsn && !_triedPsnFallback && _duidHex != null && state.psnSignedIn && !_everStreamed) {
+            _triedPsnFallback = true;
+            _forcePsn = true;
+            _restartSession();
+            return;
           }
           final remote = e.get<String>('remote_str');
           _fail(_quitMessage(e.get<String>('reason_str') ?? 'Session terminée', remote));
