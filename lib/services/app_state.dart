@@ -267,10 +267,10 @@ class AppState extends ChangeNotifier {
   }
 
   /// A valid access token, refreshed when needed. Throws [PsnAuthException].
-  Future<String> psnAccessToken() async {
+  Future<String> psnAccessToken({bool force = false}) async {
     final t = psnTokens;
     if (t == null) throw PsnAuthException('Connectez-vous à PlayStation Network.');
-    if (DateTime.now().isBefore(t.expiresAt)) return t.accessToken;
+    if (!force && DateTime.now().isBefore(t.expiresAt)) return t.accessToken;
     final fresh = await PsnAuth.refresh(t.refreshToken);
     await _savePsn(fresh);
     return fresh.accessToken;

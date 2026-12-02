@@ -145,6 +145,9 @@ class _StreamScreenState extends State<StreamScreen> {
 
   String? _duidHex;
   bool _viaPsn = false;
+
+  /// The PSN attempt was already retried once with a freshly renewed token.
+  bool _psnRetried = false;
   bool _onMobileData = false;
 
   Future<void> _start() async {
@@ -191,7 +194,7 @@ class _StreamScreenState extends State<StreamScreen> {
       String? token;
       if (_viaPsn) {
         setState(() => _status = 'Connexion à PlayStation Network…');
-        token = await state.psnAccessToken();
+        token = await state.psnAccessToken(force: _psnRetried);
         if (!mounted) return;
       }
       // Mobile data (4G/5G): cap resolution/bitrate like Asobi away from home.
@@ -339,6 +342,14 @@ class _StreamScreenState extends State<StreamScreen> {
         core.stopSession();
         _sessionRunning = false;
         if (e.get<bool>('error') ?? true) {
+          // Sony refuses the push websocket (HTTP 403) when the access token
+          // is no longer accepted: renew it and try once more.
+          if (_viaPsn && !_psnRetried && (e.get<String>('reason_str') ?? '').contains('PSN Connection Failed')) {
+            _psnRetried = true;
+            setState(() => _status = 'Renouvellement de la connexion PSN…');
+            _start();
+            return;
+          }
           final remote = e.get<String>('remote_str');
           _fail(_quitMessage(e.get<String>('reason_str') ?? 'Session terminée', remote));
         } else if (mounted) {
@@ -376,8 +387,10 @@ class _StreamScreenState extends State<StreamScreen> {
     if (reason.contains('Crash')) return 'Le service Remote Play de la console a planté. Redémarrez la console.';
     if (reason.contains('Version')) return 'Version du protocole non prise en charge par la console.';
     if (reason.contains('PSN Connection Failed')) {
-      return 'Connexion via Internet impossible. Le réseau actuel bloque peut-être la liaison directe '
-          '(Wi-Fi d\'entreprise, certaines box 4G). Essayez un autre réseau ou un VPN.';
+      return 'Connexion via Internet refusée par PlayStation Network. Dans Réglages, déconnectez puis '
+          'reconnectez votre compte PSN. Sur la console, vérifiez « Activer Lecture à distance » et, '
+          'dans Économie d\'énergie, « Rester connecté à Internet ». Si vous êtes chez vous, la console '
+          'doit être sur le même réseau que le PC pour une connexion directe.';
     }
     if (reason.contains('Connection Refused')) {
       return 'Connexion refusée. La Lecture à distance est-elle activée et la console appairée ?';
