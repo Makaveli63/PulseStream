@@ -71,6 +71,8 @@ int32_t pb_mic_enable(bool on);
 void pb_gamepad_init(void);
 void pb_gamepad_shutdown(void);
 void pb_gamepad_rumble(uint8_t left, uint8_t right);
+/* DualSense adaptive triggers (type 0x05 = off) */
+void pb_gamepad_trigger_effects(uint8_t type_left, const uint8_t left[10], uint8_t type_right, const uint8_t right[10]);
 
 
 #ifdef __cplusplus

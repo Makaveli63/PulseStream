@@ -37,6 +37,8 @@ class AppSettings {
     s.touchControls = j['touch_controls'] as bool?;
     s.touchOpacity = (j['touch_opacity'] as num?)?.toDouble() ?? 0.55;
     s.rumble = j['rumble'] as bool? ?? true;
+    s.triggers = j['triggers'] as bool? ?? true;
+    s.phoneHaptics = j['phone_haptics'] as bool? ?? true;
     s.swapConfirm = j['swap_confirm'] as bool? ?? false;
     s.showStats = j['show_stats'] as bool? ?? false;
     s.dualSense = j['dualsense'] as bool? ?? true;
@@ -97,6 +99,10 @@ class AppSettings {
   bool? touchControls;
   double touchOpacity = 0.55;
   bool rumble = true;
+  /// DualSense adaptive triggers (resistance / vibration in L2 and R2).
+  bool triggers = true;
+  /// The phone vibrates itself when playing with the touch controls.
+  bool phoneHaptics = true;
   bool swapConfirm = false;
   bool showStats = false;
   bool dualSense = true;
@@ -216,6 +222,8 @@ class AppSettings {
     'touch_controls': touchControls,
     'touch_opacity': touchOpacity,
     'rumble': rumble,
+    'triggers': triggers,
+    'phone_haptics': phoneHaptics,
     'swap_confirm': swapConfirm,
     'show_stats': showStats,
     'dualsense': dualSense,

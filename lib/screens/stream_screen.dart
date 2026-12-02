@@ -754,6 +754,22 @@ class _StreamScreenState extends State<StreamScreen> {
                   ),
                 ),
                 GlassRow(
+                  icon: state.settings.rumble ? Icons.vibration_rounded : Icons.mobile_off_rounded,
+                  iconColor: const Color(0xFFBF5AF2),
+                  title: 'Vibrations',
+                  subtitle: Platform.isAndroid ? null : 'Et gâchettes adaptatives DualSense',
+                  trailing: GlassSwitch(
+                    value: state.settings.rumble,
+                    onChanged: (v) {
+                      state.settings.rumble = v;
+                      if (!Platform.isAndroid) state.settings.triggers = v;
+                      state.saveSettings();
+                      setState(() {});
+                      setSheet(() {});
+                    },
+                  ),
+                ),
+                GlassRow(
                   icon: Icons.insights_rounded,
                   iconColor: const Color(0xFF64D2FF),
                   title: 'Statistiques',

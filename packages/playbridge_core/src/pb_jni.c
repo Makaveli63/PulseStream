@@ -54,3 +54,7 @@ void pb_gamepad_rumble(uint8_t left, uint8_t right)
 	(void)left;
 	(void)right;
 }
+void pb_gamepad_trigger_effects(uint8_t type_left, const uint8_t left[10], uint8_t type_right, const uint8_t right[10])
+{
+	(void)type_left; (void)left; (void)type_right; (void)right;
+}

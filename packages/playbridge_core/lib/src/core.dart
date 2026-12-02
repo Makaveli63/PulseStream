@@ -277,7 +277,19 @@ class PulseStreamCore {
       case 3:
         final ev = SessionEvent(data);
         if (ev.type == 'rumble') {
-          _channel.invokeMethod('rumble', {'left': ev.get<int>('left') ?? 0, 'right': ev.get<int>('right') ?? 0});
+          _channel.invokeMethod('rumble', {
+            'left': ev.get<int>('left') ?? 0,
+            'right': ev.get<int>('right') ?? 0,
+            'phone': phoneHaptics,
+          });
+        } else if (ev.type == 'triggers' && Platform.isIOS) {
+          // desktop: applied natively through SDL; Android has no API for it
+          _channel.invokeMethod('triggers', {
+            'type_left': ev.get<int>('type_left') ?? 5,
+            'type_right': ev.get<int>('type_right') ?? 5,
+            'left': _hex(ev.get<String>('left')),
+            'right': _hex(ev.get<String>('right')),
+          });
         }
         _session.add(ev);
       case 4:
@@ -439,6 +451,32 @@ class PulseStreamCore {
       _b.inputMotion(gx, gy, gz, ax, ay, az);
 
   void setRumbleEnabled(bool on) => _b.inputSetRumbleEnabled(on ? 1 : 0);
+
+  /// DualSense adaptive triggers (PC through SDL, iPhone/iPad through
+  /// GameController). Turning them off releases the triggers right away.
+  void setTriggersEnabled(bool on) {
+    _b.inputSetTriggersEnabled(on ? 1 : 0);
+    if (!on && Platform.isIOS) {
+      _channel.invokeMethod('triggers', {
+        'type_left': 5,
+        'type_right': 5,
+        'left': Uint8List(10),
+        'right': Uint8List(10),
+      });
+    }
+  }
+
+  /// Vibrate the phone itself when no controller is connected (touch controls).
+  bool phoneHaptics = true;
+
+  static Uint8List _hex(String? s) {
+    final out = Uint8List(10);
+    if (s == null) return out;
+    for (var i = 0; i + 1 < s.length && i ~/ 2 < 10; i += 2) {
+      out[i ~/ 2] = int.tryParse(s.substring(i, i + 2), radix: 16) ?? 0;
+    }
+    return out;
+  }
 
   /// Button remapping (see [PBRemap]); [map] null = default layout.
   void setRemap(List<int>? map, {int stickFlags = 0}) {

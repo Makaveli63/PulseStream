@@ -4,6 +4,8 @@ package com.playbridge.playbridge_core
 import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -159,10 +161,17 @@ object PlaybridgeGamepad {
             if (!d.isVirtual && pad) d.name else null
         }
 
-    /** Forwards console rumble to the controllers' vibration motors. */
+    private var phoneBuzzing = false
+
+    /**
+     * Forwards console rumble (and DualSense haptics converted to rumble) to
+     * the controllers' vibration motors. With [phone] and no controller
+     * motor available, the phone itself vibrates (touch controls).
+     */
     @Suppress("DEPRECATION")
-    fun rumble(@Suppress("UNUSED_PARAMETER") context: Context, left: Int, right: Int) {
+    fun rumble(context: Context, left: Int, right: Int, phone: Boolean = false) {
         val amplitude = maxOf(left, right).coerceIn(0, 255)
+        var padVibrated = false
         for (id in InputDevice.getDeviceIds()) {
             val device = InputDevice.getDevice(id) ?: continue
             if (device.isVirtual || !isGamepad(device.sources)) continue
@@ -170,6 +179,7 @@ object PlaybridgeGamepad {
                 val manager = device.vibratorManager
                 val ids = manager.vibratorIds
                 if (ids.isEmpty()) continue
+                padVibrated = true
                 ids.forEachIndexed { index, vid ->
                     val vib = manager.getVibrator(vid)
                     val amp = if (ids.size >= 2) (if (index == 0) left else right) else amplitude
@@ -179,6 +189,7 @@ object PlaybridgeGamepad {
             } else {
                 val vib = device.vibrator
                 if (!vib.hasVibrator()) continue
+                padVibrated = true
                 when {
                     amplitude <= 0 -> vib.cancel()
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
@@ -187,5 +198,30 @@ object PlaybridgeGamepad {
                 }
             }
         }
+        if (padVibrated || (!phone && !phoneBuzzing)) return
+        val vib = phoneVibrator(context) ?: return
+        if (amplitude <= 0 || !phone) {
+            if (phoneBuzzing) vib.cancel()
+            phoneBuzzing = false
+            return
+        }
+        phoneBuzzing = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // phones feel strong quickly: a softer curve than the gamepad one
+            val amp = (amplitude * 0.75).roundToInt().coerceIn(1, 255)
+            vib.vibrate(VibrationEffect.createOneShot(5000, amp))
+        } else {
+            vib.vibrate(5000)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun phoneVibrator(context: Context): Vibrator? {
+        val v = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+        return if (v?.hasVibrator() == true) v else null
     }
 }

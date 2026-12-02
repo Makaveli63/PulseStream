@@ -167,6 +167,8 @@ class AppState extends ChangeNotifier {
       });
       core.setVolume(settings.volume);
       core.setRumbleEnabled(settings.rumble);
+      core.setTriggersEnabled(settings.triggers);
+      core.phoneHaptics = settings.phoneHaptics;
       core.setSwapConfirm(settings.swapConfirm);
       _applyRemap();
     }
@@ -203,6 +205,8 @@ class AppState extends ChangeNotifier {
     if (core.isReady) {
       core.setVolume(settings.volume);
       core.setRumbleEnabled(settings.rumble);
+      core.setTriggersEnabled(settings.triggers);
+      core.phoneHaptics = settings.phoneHaptics;
       core.setVerboseLogs(settings.verboseLogs);
       core.setSwapConfirm(settings.swapConfirm);
       _applyRemap();

@@ -77,7 +77,9 @@ enum {
 @property(nonatomic) BOOL capture;
 @property(nonatomic) BOOL swapConfirm;
 @property(nonatomic, strong) CMMotionManager *motion;
-@property(nonatomic, strong) NSMutableDictionary<NSValue *, CHHapticEngine *> *engines API_AVAILABLE(ios(14.0));
+@property(nonatomic, strong) NSMutableDictionary<id, CHHapticEngine *> *engines API_AVAILABLE(ios(14.0));
+@property(nonatomic, strong) NSMutableDictionary<id, id<CHHapticAdvancedPatternPlayer>> *players
+    API_AVAILABLE(ios(14.0));
 @end
 
 static void PBOnFrame(void *user) {
@@ -138,7 +140,19 @@ static void PBOnFrame(void *user) {
     result(names);
   } else if ([m isEqualToString:@"rumble"]) {
     NSDictionary *args = call.arguments;
-    [self rumbleLeft:[args[@"left"] intValue] right:[args[@"right"] intValue]];
+    if (@available(iOS 14.0, *)) {
+      [self rumbleLeft:[args[@"left"] intValue]
+                 right:[args[@"right"] intValue]
+                 phone:[args[@"phone"] boolValue]];
+    }
+    result(nil);
+  } else if ([m isEqualToString:@"triggers"]) {
+    NSDictionary *args = call.arguments;
+    FlutterStandardTypedData *l = args[@"left"], *r = args[@"right"];
+    [self triggersLeft:[args[@"type_left"] intValue]
+                  data:l.data
+                 right:[args[@"type_right"] intValue]
+                  data:r.data];
     result(nil);
   } else if ([m isEqualToString:@"networkInfo"]) {
     result([self networkInfo]);
@@ -237,32 +251,160 @@ static int16_t PBAxis(float v) {
                      PBAxis(-gp.rightThumbstick.yAxis.value));
 }
 
-- (void)rumbleLeft:(int)left right:(int)right API_AVAILABLE(ios(14.0)) {
-  float intensity = MAX(left, right) / 255.0f;
+// One long continuous haptic per engine whose strength is changed live with
+// a dynamic parameter: console rumble and DualSense haptics arrive up to ~30
+// times a second, restarting the engine each time would stutter.
+- (void)hapticKey:(id)key engine:(CHHapticEngine *(^)(void))make intensity:(float)intensity
+    API_AVAILABLE(ios(14.0)) {
   if (!self.engines) self.engines = [NSMutableDictionary dictionary];
+  if (!self.players) self.players = [NSMutableDictionary dictionary];
+  CHHapticEngine *engine = self.engines[key];
+  if (!engine) {
+    if (intensity <= 0.01f) return;
+    engine = make();
+    if (!engine) return;
+    engine.playsHapticsOnly = YES;
+    __weak PlaybridgeCorePlugin *weakSelf = self;
+    id k = key;
+    engine.resetHandler = ^{
+      // the system reclaimed the engine (app in background…): rebuild lazily
+      dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf.engines removeObjectForKey:k];
+        [weakSelf.players removeObjectForKey:k];
+      });
+    };
+    if (![engine startAndReturnError:nil]) return;
+    self.engines[key] = engine;
+  }
+  id<CHHapticAdvancedPatternPlayer> player = self.players[key];
+  if (intensity <= 0.01f) {
+    if (player) [player stopAtTime:CHHapticTimeImmediate error:nil];
+    [self.players removeObjectForKey:key];
+    return;
+  }
+  if (!player) {
+    CHHapticEventParameter *full =
+        [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticIntensity value:1.0f];
+    CHHapticEventParameter *sharp =
+        [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticSharpness value:0.3f];
+    CHHapticEvent *ev = [[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticContinuous
+                                                      parameters:@[ full, sharp ]
+                                                    relativeTime:0
+                                                        duration:30.0];
+    CHHapticPattern *pattern = [[CHHapticPattern alloc] initWithEvents:@[ ev ] parameters:@[] error:nil];
+    if (!pattern) return;
+    player = [engine createAdvancedPlayerWithPattern:pattern error:nil];
+    if (!player) return;
+    player.loopEnabled = YES;
+    [player startAtTime:CHHapticTimeImmediate error:nil];
+    self.players[key] = player;
+  }
+  CHHapticDynamicParameter *p =
+      [[CHHapticDynamicParameter alloc] initWithParameterID:CHHapticDynamicParameterIDHapticIntensityControl
+                                                     value:intensity
+                                              relativeTime:0];
+  [player sendParameters:@[ p ] atTime:CHHapticTimeImmediate error:nil];
+}
+
+- (void)rumbleLeft:(int)left right:(int)right phone:(BOOL)phone API_AVAILABLE(ios(14.0)) {
+  float intensity = MAX(left, right) / 255.0f;
+  BOOL padVibrated = NO;
   for (GCController *c in [GCController controllers]) {
     GCDeviceHaptics *haptics = c.haptics;
     if (!haptics) continue;
-    NSValue *key = [NSValue valueWithNonretainedObject:c];
-    CHHapticEngine *engine = self.engines[key];
-    if (!engine) {
-      engine = [haptics createEngineWithLocality:GCHapticsLocalityDefault];
-      if (!engine) continue;
-      [engine startAndReturnError:nil];
-      self.engines[key] = engine;
+    padVibrated = YES;
+    [self hapticKey:[NSValue valueWithNonretainedObject:c]
+             engine:^CHHapticEngine * {
+               return [haptics createEngineWithLocality:GCHapticsLocalityDefault];
+             }
+          intensity:intensity];
+  }
+  // touch controls: the phone itself vibrates (like a controller would)
+  BOOL phoneOn = phone && !padVibrated && CHHapticEngine.capabilitiesForHardware.supportsHaptics;
+  [self hapticKey:@"phone"
+           engine:^CHHapticEngine * {
+             return [[CHHapticEngine alloc] initAndReturnError:nil];
+           }
+        intensity:phoneOn ? intensity * 0.8f : 0.0f];
+}
+
+// ------------------------------------------------------------ adaptive triggers
+
+static float PBZoneStrength(const uint8_t *d, int zone) {
+  uint32_t packed = (uint32_t)d[2] | ((uint32_t)d[3] << 8) | ((uint32_t)d[4] << 16) | ((uint32_t)d[5] << 24);
+  return (((packed >> (3 * zone)) & 7) + 1) / 8.0f;
+}
+
+// Maps a PS5 trigger effect (type + 10 parameter bytes, as sent by the
+// console) to the closest GameController adaptive-trigger mode.
+- (void)applyTrigger:(GCDualSenseAdaptiveTrigger *)t type:(int)type data:(NSData *)data API_AVAILABLE(ios(14.5)) {
+  uint8_t d[10] = {0};
+  [data getBytes:d length:MIN(data.length, sizeof(d))];
+  uint16_t zones = (uint16_t)(d[0] | (d[1] << 8));
+  int first = -1, last = -1;
+  for (int i = 0; i < 10; i++) {
+    if (zones & (1 << i)) {
+      if (first < 0) first = i;
+      last = i;
     }
-    [engine stopWithCompletionHandler:nil];
-    [engine startAndReturnError:nil];
-    if (intensity <= 0.01f) continue;
-    CHHapticEventParameter *p = [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticIntensity
-                                                                              value:intensity];
-    CHHapticEvent *ev = [[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticContinuous
-                                                      parameters:@[ p ]
-                                                    relativeTime:0
-                                                        duration:5.0];
-    CHHapticPattern *pattern = [[CHHapticPattern alloc] initWithEvents:@[ ev ] parameters:@[] error:nil];
-    id<CHHapticPatternPlayer> player = [engine createPlayerWithPattern:pattern error:nil];
-    [player startAtTime:CHHapticTimeImmediate error:nil];
+  }
+  switch (type) {
+    case 0x01:  // simple resistance: start, force
+      [t setModeFeedbackWithStartPosition:d[0] / 255.0f resistiveStrength:d[1] / 255.0f];
+      break;
+    case 0x02:  // simple section: start, end
+      [t setModeWeaponWithStartPosition:d[0] / 255.0f endPosition:d[1] / 255.0f resistiveStrength:0.6f];
+      break;
+    case 0x06:  // simple vibration: frequency, amplitude, start
+      [t setModeVibrationWithStartPosition:d[2] / 255.0f amplitude:d[1] / 255.0f frequency:d[0] / 255.0f];
+      break;
+    case 0x21:  // feedback: per-zone strengths
+      if (first < 0) {
+        [t setModeOff];
+      } else if (@available(iOS 15.0, *)) {
+        GCDualSenseAdaptiveTriggerPositionalResistiveStrengths s = {{0}};
+        float cur = 0;
+        for (int i = 0; i < GCDualSenseAdaptiveTriggerDiscretePositionCount && i < 10; i++) {
+          if (zones & (1 << i)) cur = PBZoneStrength(d, i);
+          s.values[i] = cur;
+        }
+        [t setModeFeedbackWithResistiveStrengths:s];
+      } else {
+        [t setModeFeedbackWithStartPosition:first / 9.0f resistiveStrength:PBZoneStrength(d, first)];
+      }
+      break;
+    case 0x25:  // weapon: start zone, end zone, strength
+      if (first < 0) {
+        [t setModeOff];
+      } else {
+        [t setModeWeaponWithStartPosition:first / 9.0f
+                              endPosition:(last > first ? last : first + 1) / 9.0f
+                        resistiveStrength:((d[2] & 7) + 1) / 8.0f];
+      }
+      break;
+    case 0x26:  // vibration: zones, amplitudes, frequency
+      if (first < 0) {
+        [t setModeOff];
+      } else {
+        [t setModeVibrationWithStartPosition:first / 9.0f
+                                   amplitude:PBZoneStrength(d, first)
+                                   frequency:MIN(d[8] / 40.0f, 1.0f)];
+      }
+      break;
+    default:  // 0x05 off and unknown effects
+      [t setModeOff];
+      break;
+  }
+}
+
+- (void)triggersLeft:(int)typeL data:(NSData *)l right:(int)typeR data:(NSData *)r {
+  if (@available(iOS 14.5, *)) {
+    for (GCController *c in [GCController controllers]) {
+      if (![c.physicalInputProfile isKindOfClass:[GCDualSenseGamepad class]]) continue;
+      GCDualSenseGamepad *ds = (GCDualSenseGamepad *)c.physicalInputProfile;
+      [self applyTrigger:ds.leftTrigger type:typeL data:l];
+      [self applyTrigger:ds.rightTrigger type:typeR data:r];
+    }
   }
 }
 

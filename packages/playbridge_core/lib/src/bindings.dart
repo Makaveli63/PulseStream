@@ -169,6 +169,8 @@ class PBBindings {
     videoReleaseFrame = _lib.lookupFunction<Void Function(), void Function()>('pb_video_release_frame');
     inputSetRumbleEnabled =
         _lib.lookupFunction<Void Function(Int32), void Function(int)>('pb_input_set_rumble_enabled');
+    inputSetTriggersEnabled =
+        _lib.lookupFunction<Void Function(Int32), void Function(int)>('pb_input_set_triggers_enabled');
 
     audioSetVolume = _lib.lookupFunction<Void Function(Float), void Function(double)>('pb_audio_set_volume');
     audioSetMuted = _lib.lookupFunction<Void Function(Int32), void Function(int)>('pb_audio_set_muted');
@@ -209,6 +211,7 @@ class PBBindings {
   late final int Function(int, int, int, int) inputTouch;
   late final void Function(double, double, double, double, double, double) inputMotion;
   late final void Function(int) inputSetRumbleEnabled;
+  late final void Function(int) inputSetTriggersEnabled;
   late final void Function(Pointer<Int8>, int, int) inputSetRemap;
   late final void Function(int, double) inputSetAim;
   late final int Function(Pointer<Pointer<Uint8>>, Pointer<Int32>, Pointer<Int32>) videoAcquireFrame;

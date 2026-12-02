@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:playbridge_core/playbridge_core.dart';
 
@@ -367,8 +369,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
               icon: Icons.vibration_rounded,
               iconColor: const Color(0xFFBF5AF2),
               title: 'Vibrations',
+              subtitle: 'Y compris le retour haptique des jeux PS5',
               trailing: GlassSwitch(value: s.rumble, onChanged: (v) => _update(() => s.rumble = v)),
             ),
+            if (Platform.isAndroid || Platform.isIOS)
+              GlassRow(
+                icon: Icons.smartphone_rounded,
+                iconColor: const Color(0xFFBF5AF2),
+                title: 'Vibrations du téléphone',
+                subtitle: 'Avec la manette tactile, le téléphone vibre comme une manette',
+                trailing: GlassSwitch(value: s.phoneHaptics, onChanged: (v) => _update(() => s.phoneHaptics = v)),
+              ),
+            if (!Platform.isAndroid)
+              GlassRow(
+                icon: Icons.compress_rounded,
+                iconColor: const Color(0xFF5E5CE6),
+                title: 'Gâchettes adaptatives',
+                subtitle: 'Résistance de L2 / R2 sur DualSense',
+                trailing: GlassSwitch(value: s.triggers, onChanged: (v) => _update(() => s.triggers = v)),
+              ),
             GlassRow(
               icon: Icons.swap_horiz_rounded,
               iconColor: const Color(0xFFFF375F),

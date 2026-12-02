@@ -141,7 +141,8 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
             "rumble" -> {
                 val left = call.argument<Int>("left") ?: 0
                 val right = call.argument<Int>("right") ?: 0
-                PlaybridgeGamepad.rumble(context, left, right)
+                val phone = call.argument<Boolean>("phone") ?: false
+                PlaybridgeGamepad.rumble(context, left, right, phone)
                 result.success(null)
             }
             "setFullscreen" -> result.success(null) // handled by SystemChrome in Dart

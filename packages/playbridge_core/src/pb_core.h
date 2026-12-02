@@ -171,6 +171,8 @@ PB_API int32_t pb_input_touch(int32_t action, int32_t touch_id, uint16_t x, uint
 /** Motion sensors (rad/s and g). */
 PB_API void pb_input_motion(float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z);
 PB_API void pb_input_set_rumble_enabled(int32_t enabled);
+/* DualSense adaptive triggers on/off (off also releases them). */
+PB_API void pb_input_set_triggers_enabled(int32_t enabled);
 
 #define PB_STICK_SWAP          (1 << 0)
 #define PB_STICK_INVERT_LEFT_Y (1 << 1)

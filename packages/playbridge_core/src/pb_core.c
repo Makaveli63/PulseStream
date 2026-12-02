@@ -533,6 +533,9 @@ static bool g_input_mutex_init = false;
 static ChiakiControllerState g_sources[PB_INPUT_SOURCE_COUNT];
 static ChiakiControllerState g_touch_motion; // touchpad + motion (shared by all sources)
 static bool g_rumble_enabled = true;
+static bool g_triggers_enabled = true;
+static uint64_t g_haptic_last_ms = 0;
+static uint8_t g_haptic_l = 0, g_haptic_r = 0;
 
 /* Remapping: target of each source button (0..15 = button bit, 16 = L2,
  * 17 = R2, -1 = disabled). Identity by default. */
@@ -720,7 +723,27 @@ PB_API void pb_input_motion(float gyro_x, float gyro_y, float gyro_z, float acce
 	chiaki_mutex_unlock(&g_input_mutex);
 }
 
-PB_API void pb_input_set_rumble_enabled(int32_t enabled) { g_rumble_enabled = enabled != 0; }
+PB_API void pb_input_set_rumble_enabled(int32_t enabled)
+{
+	bool was = g_rumble_enabled;
+	g_rumble_enabled = enabled != 0;
+	if(was && !g_rumble_enabled)
+	{
+		// stop whatever is vibrating right now
+		g_haptic_l = g_haptic_r = 0;
+		pb_gamepad_rumble(0, 0);
+		pb_emit_session("{\"type\":\"rumble\",\"left\":0,\"right\":0}");
+	}
+}
+PB_API void pb_input_set_triggers_enabled(int32_t enabled)
+{
+	g_triggers_enabled = enabled != 0;
+	if(!g_triggers_enabled)
+	{
+		static const uint8_t off[10] = { 0 };
+		pb_gamepad_trigger_effects(0x05, off, 0x05, off);
+	}
+}
 
 PB_API void pb_input_set_remap(const int8_t *map, int32_t count, uint32_t stick_flags)
 {
@@ -808,6 +831,46 @@ static bool session_video_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost,
 	return pb_video_sample_cb(buf, buf_size, frames_lost, frame_recovered, user);
 }
 
+// PS5 games with DualSense features send their vibrations as "haptics"
+// audio (16-bit stereo PCM) instead of rumble events. Without a DualSense
+// wired as an audio device we turn its loudness into regular rumble, like
+// chiaki-ng's haptics-to-rumble fallback, so every controller (and the
+// phone itself) still vibrates. Throttled to ~30 updates/s.
+
+static void haptics_frame_cb(uint8_t *buf, size_t buf_size, void *user)
+{
+	(void)user;
+	if(!g_rumble_enabled || !buf || buf_size < 4)
+		return;
+	size_t n = buf_size / 4;
+	uint64_t sum_l = 0, sum_r = 0;
+	for(size_t i = 0; i < n; i++)
+	{
+		int16_t l, r;
+		memcpy(&l, buf + i * 4, 2);
+		memcpy(&r, buf + i * 4 + 2, 2);
+		sum_l += (uint64_t)(l < 0 ? -(int32_t)l : l);
+		sum_r += (uint64_t)(r < 0 ? -(int32_t)r : r);
+	}
+	// average amplitude 0..32767 -> 0..255, full strength from ~12000
+	uint32_t vl = (uint32_t)(sum_l / n) / 47, vr = (uint32_t)(sum_r / n) / 47;
+	uint8_t l8 = vl > 255 ? 255 : (uint8_t)vl, r8 = vr > 255 ? 255 : (uint8_t)vr;
+	if(l8 < 8) l8 = 0; // silence / noise floor
+	if(r8 < 8) r8 = 0;
+	uint64_t now = chiaki_time_now_monotonic_ms();
+	bool changed_state = (l8 == 0) != (g_haptic_l == 0) || (r8 == 0) != (g_haptic_r == 0);
+	if(!changed_state && now - g_haptic_last_ms < 33)
+		return;
+	if(l8 == g_haptic_l && r8 == g_haptic_r)
+		return;
+	g_haptic_last_ms = now;
+	g_haptic_l = l8;
+	g_haptic_r = r8;
+	// DualSense: left = strong low-frequency motor, right = weak motor
+	pb_gamepad_rumble(l8, r8);
+	pb_emit_session("{\"type\":\"rumble\",\"left\":%d,\"right\":%d}", l8, r8);
+}
+
 // chiaki sizes the stream socket's OS buffer to its 100 KB advertised
 // window. Over the Internet packets come in bursts; while the receive thread
 // is busy, a buffer that small overflows and whole frames are lost (stutter,
@@ -845,6 +908,12 @@ static void session_event_cb(ChiakiEvent *event, void *user)
 		case CHIAKI_EVENT_QUIT:
 		{
 			g_session_connected = false;
+			{
+				// release the adaptive triggers and stop the motors
+				static const uint8_t off[10] = { 0 };
+				pb_gamepad_trigger_effects(0x05, off, 0x05, off);
+				pb_gamepad_rumble(0, 0);
+			}
 			PBJson j;
 			pbj_init(&j);
 			pbj_begin_obj(&j);
@@ -865,6 +934,24 @@ static void session_event_cb(ChiakiEvent *event, void *user)
 						event->rumble.left, event->rumble.right);
 			}
 			break;
+		case CHIAKI_EVENT_TRIGGER_EFFECTS:
+		{
+			ChiakiTriggerEffectsEvent *t = &event->trigger_effects;
+			if(!g_triggers_enabled)
+				break;
+			pb_gamepad_trigger_effects(t->type_left, t->left, t->type_right, t->right);
+			PBJson j;
+			pbj_init(&j);
+			pbj_begin_obj(&j);
+			pbj_str(&j, "type", "triggers");
+			pbj_int(&j, "type_left", t->type_left);
+			pbj_int(&j, "type_right", t->type_right);
+			pbj_hex(&j, "left", t->left, sizeof(t->left));
+			pbj_hex(&j, "right", t->right, sizeof(t->right));
+			pbj_end_obj(&j);
+			pb_emit(PB_EVENT_SESSION, pbj_finish(&j));
+			break;
+		}
 		case CHIAKI_EVENT_KEYBOARD_OPEN:
 			pb_emit_session("{\"type\":\"keyboard_open\"}");
 			break;
@@ -1213,6 +1300,15 @@ PB_API int32_t pb_session_start(const PBSessionConfig *config)
 	pb_audio_get_sink(&sink);
 	chiaki_session_set_audio_sink(&g_session, &sink);
 	pb_mic_attach(&g_session);
+	if(info.enable_dualsense)
+	{
+		ChiakiAudioSink haptics;
+		memset(&haptics, 0, sizeof(haptics));
+		haptics.frame_cb = haptics_frame_cb;
+		chiaki_session_set_haptics_sink(&g_session, &haptics);
+	}
+	g_haptic_l = g_haptic_r = 0;
+	g_haptic_last_ms = 0;
 
 	g_session_connected = false;
 	if(config->use_psn)

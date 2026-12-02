@@ -29,6 +29,32 @@ static volatile bool g_running = false;
 static PBPad g_pads[MAX_PADS];
 static volatile uint32_t g_rumble = 0; // left << 8 | right
 static volatile bool g_rumble_dirty = false;
+// DualSense adaptive triggers: [0] = effect type, [1..10] = parameters,
+// right trigger first (same order as the DualSense output report).
+static ChiakiMutex g_trig_mutex;
+static bool g_trig_mutex_ok = false;
+static uint8_t g_trig_right[11], g_trig_left[11];
+static volatile bool g_trig_dirty = false;
+
+static void send_trigger_effects(void)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 16)
+	// Layout of SDL's DS5EffectsState_t (SDL_hidapi_ps5.c)
+	uint8_t fx[47];
+	memset(fx, 0, sizeof(fx));
+	fx[0] = 0x04 | 0x08; // enable right + left trigger effects
+	chiaki_mutex_lock(&g_trig_mutex);
+	g_trig_dirty = false;
+	memcpy(fx + 10, g_trig_right, 11);
+	memcpy(fx + 21, g_trig_left, 11);
+	chiaki_mutex_unlock(&g_trig_mutex);
+	for(int i = 0; i < MAX_PADS; i++)
+		if(g_pads[i].pad && SDL_GameControllerGetType(g_pads[i].pad) == SDL_CONTROLLER_TYPE_PS5)
+			SDL_GameControllerSendEffect(g_pads[i].pad, fx, sizeof(fx));
+#else
+	g_trig_dirty = false;
+#endif
+}
 
 static void emit_gamepad(bool connected, SDL_JoystickID id, const char *name)
 {
@@ -226,6 +252,8 @@ static void *thread_func(void *user)
 		}
 		if(changed)
 			push_state();
+		if(g_trig_dirty && g_trig_mutex_ok)
+			send_trigger_effects();
 		if(g_rumble_dirty)
 		{
 			g_rumble_dirty = false;
@@ -252,6 +280,8 @@ void pb_gamepad_init(void)
 {
 	if(g_running)
 		return;
+	if(!g_trig_mutex_ok)
+		g_trig_mutex_ok = chiaki_mutex_init(&g_trig_mutex, false) == CHIAKI_ERR_SUCCESS;
 	g_running = true;
 	if(chiaki_thread_create(&g_thread, thread_func, NULL) != CHIAKI_ERR_SUCCESS)
 	{
@@ -275,6 +305,19 @@ void pb_gamepad_rumble(uint8_t left, uint8_t right)
 	g_rumble_dirty = true;
 }
 
+void pb_gamepad_trigger_effects(uint8_t type_left, const uint8_t left[10], uint8_t type_right, const uint8_t right[10])
+{
+	if(!g_trig_mutex_ok)
+		return;
+	chiaki_mutex_lock(&g_trig_mutex);
+	g_trig_left[0] = type_left;
+	memcpy(g_trig_left + 1, left, 10);
+	g_trig_right[0] = type_right;
+	memcpy(g_trig_right + 1, right, 10);
+	g_trig_dirty = true;
+	chiaki_mutex_unlock(&g_trig_mutex);
+}
+
 #elif !defined(__ANDROID__)
 
 void pb_gamepad_init(void) {}
@@ -283,6 +326,10 @@ void pb_gamepad_rumble(uint8_t left, uint8_t right)
 {
 	(void)left;
 	(void)right;
+}
+void pb_gamepad_trigger_effects(uint8_t type_left, const uint8_t left[10], uint8_t type_right, const uint8_t right[10])
+{
+	(void)type_left; (void)left; (void)type_right; (void)right;
 }
 
 #endif
