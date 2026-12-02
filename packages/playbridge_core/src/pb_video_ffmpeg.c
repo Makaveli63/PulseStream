@@ -277,9 +277,9 @@ static void present_frame(PBVideo *v, AVFrame *src)
 	v->front_h = h;
 	v->back = tmp;
 	v->back_cap = tmp_cap;
+	v->presented++;
 	chiaki_mutex_unlock(&v->frame_mutex);
 
-	v->presented++;
 	PBFrameListener l = g_listener;
 	if(l)
 		l(g_listener_user);
@@ -381,7 +381,14 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 	return true;
 }
 
-uint64_t pb_video_frames_presented(void) { return g_video.presented; }
+uint64_t pb_video_frames_presented(void)
+{
+	ensure_mutex();
+	chiaki_mutex_lock(&g_video.frame_mutex);
+	uint64_t n = g_video.presented;
+	chiaki_mutex_unlock(&g_video.frame_mutex);
+	return n;
+}
 
 void pb_video_get_size(int32_t *width, int32_t *height)
 {
