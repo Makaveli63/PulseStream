@@ -482,6 +482,7 @@ class _StreamScreenState extends State<StreamScreen> {
 
   bool _micOn = false;
   bool _editingTouch = false;
+  bool _touchHidden = false;
 
   // automatic quality
   Resolution? _resCap;
@@ -771,6 +772,8 @@ class _StreamScreenState extends State<StreamScreen> {
                 TouchControls(
                   settings: state.settings,
                   editing: _editingTouch,
+                  onMenu: _openMenu,
+                  onHiddenChanged: (h) => setState(() => _touchHidden = h),
                   onEditDone: () {
                     setState(() => _editingTouch = false);
                     state.saveSettings();
@@ -780,7 +783,9 @@ class _StreamScreenState extends State<StreamScreen> {
                 Positioned(top: 12, right: 12, child: _QualityBadge(poor: _quality == 2)),
               if (_phase == _Phase.streaming && _showStats)
                 Positioned(left: 12, top: 12, child: StatsOverlay(stats: _stats)),
-              if (_phase != _Phase.ended)
+              // the on-screen controller has its own menu button
+              if (_phase != _Phase.ended &&
+                  !(_phase == _Phase.streaming && (_showTouch || _editingTouch) && !_touchHidden))
                 Positioned(
                   top: 6,
                   left: 0,

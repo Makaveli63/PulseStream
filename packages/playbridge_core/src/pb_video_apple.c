@@ -88,7 +88,15 @@ static void output_callback(void *ref, void *frame_ref, OSStatus status, VTDecod
 	(void)pts;
 	(void)duration;
 	if(status != noErr || !image)
+	{
+		static int errors = 0;
+		if(errors++ < 10)
+			CHIAKI_LOGE(&pb_log, "VideoToolbox decode error %d", (int)status);
 		return;
+	}
+	if(g.presented == 0)
+		CHIAKI_LOGI(&pb_log, "VideoToolbox: first frame %dx%d", (int)CVPixelBufferGetWidth(image),
+				(int)CVPixelBufferGetHeight(image));
 	CVPixelBufferRetain(image);
 	chiaki_mutex_lock(&g.mutex);
 	CVPixelBufferRef old = g.latest;
@@ -142,7 +150,8 @@ static bool create_session(void)
 	}
 	if(st != noErr)
 	{
-		CHIAKI_LOGE(&pb_log, "VideoToolbox: invalid parameter sets (%d)", (int)st);
+		CHIAKI_LOGE(&pb_log, "VideoToolbox: invalid parameter sets (%d), sps %zu pps %zu vps %zu bytes", (int)st,
+				g.sps_size, g.pps_size, g.vps_size);
 		return false;
 	}
 
@@ -256,6 +265,10 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 	{
 		size_t size = (size_t)(nal_end - nal);
 		p = nal_end;
+		// trailing_zero_8bits belong to the byte stream, not to the NAL:
+		// VideoToolbox rejects parameter sets that still carry them
+		while(size > 0 && nal[size - 1] == 0)
+			size--;
 		if(size == 0)
 			continue;
 		bool param = false;
@@ -314,6 +327,12 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 	VTDecodeInfoFlags info = 0;
 	st = VTDecompressionSessionDecodeFrame(g.session, sample, 0, NULL, &info);
 	CFRelease(sample);
+	if(st != noErr)
+	{
+		static int errors = 0;
+		if(errors++ < 10)
+			CHIAKI_LOGE(&pb_log, "VTDecompressionSessionDecodeFrame failed (%d)", (int)st);
+	}
 	if(st == kVTInvalidSessionErr)
 	{
 		destroy_session(); // e.g. app came back from background

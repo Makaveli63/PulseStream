@@ -1316,3 +1316,15 @@ PB_API int32_t pb_mic_set_enabled(int32_t enabled)
 	chiaki_mutex_unlock(&g_api_mutex);
 	return r;
 }
+
+PB_API void pb_set_ca_file(const char *path)
+{
+	if(!path || !*path)
+		return;
+#if defined(_WIN32)
+	_putenv_s("SSL_CERT_FILE", path);
+#else
+	setenv("SSL_CERT_FILE", path, 1);
+#endif
+	CHIAKI_LOGI(&pb_log, "CA bundle: %s", path);
+}

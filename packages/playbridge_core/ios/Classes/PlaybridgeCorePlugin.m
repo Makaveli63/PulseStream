@@ -56,7 +56,10 @@ static void PBOnFrame(void *user) {
   PlaybridgeCorePlugin *plugin = (__bridge PlaybridgeCorePlugin *)user;
   NSObject<FlutterTextureRegistry> *textures = plugin.textures;
   int64_t tid = plugin.textureId;
-  if (textures && tid >= 0) [textures textureFrameAvailable:tid];
+  if (!textures || tid < 0) return;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [textures textureFrameAvailable:tid];
+  });
 }
 
 @implementation PlaybridgeCorePlugin

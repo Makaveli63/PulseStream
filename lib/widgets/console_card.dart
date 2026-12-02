@@ -35,7 +35,9 @@ class ConsoleCard extends StatelessWidget {
     };
     final running = d?.runningAppName;
     final app = (running != null && running.isNotEmpty) ? running : null;
-    final last = console.lastGame;
+    // game seen on this console, else the last game played on the PSN account
+    final own = console.lastGame;
+    final last = own?.bestImage != null ? own : (AppState.instance.accountLastGame ?? own);
     final art = last?.bestImage;
     final gameLine = app ?? (last != null && last.name.isNotEmpty ? last.name : null);
     final glow = console.ps5 ? G.accent : const Color(0xFF5E5CE6);

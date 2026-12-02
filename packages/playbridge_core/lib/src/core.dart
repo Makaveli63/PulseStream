@@ -490,6 +490,14 @@ class PulseStreamCore {
   void setVolume(double v) => _b.audioSetVolume(v);
   void setMuted(bool muted) => _b.audioSetMuted(muted ? 1 : 0);
 
+  /// Trusted root certificates (PEM file) for the PSN HTTPS requests.
+  void setCaFile(String path) {
+    if (!_ready) return;
+    final p = path.toNativeUtf8();
+    _b.setCaFile(p);
+    calloc.free(p);
+  }
+
   /// Voice chat: sends the microphone to the console. Asks for the
   /// permission first on mobile. Returns false if refused or unavailable.
   Future<bool> setMicrophone(bool on) async {

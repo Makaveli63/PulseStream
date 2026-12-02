@@ -75,6 +75,14 @@ endif()
 # chiaki's third-party/CMakeLists.txt references ${PROJECT_SOURCE_DIR}/cmake
 set(PB_SAVED_PROJECT_SOURCE_DIR "${PROJECT_SOURCE_DIR}")
 set(PROJECT_SOURCE_DIR "${CHIAKI_DIR}")
+if(ANDROID OR IOS)
+	# No system CA store usable by OpenSSL on mobile: libcurl falls back to
+	# OpenSSL's default paths, which honour SSL_CERT_FILE, set at runtime to the
+	# Mozilla bundle shipped with the app (pb_set_ca_file).
+	set(CURL_CA_BUNDLE "none" CACHE STRING "" FORCE)
+	set(CURL_CA_PATH "none" CACHE STRING "" FORCE)
+	set(CURL_CA_FALLBACK ON CACHE BOOL "" FORCE)
+endif()
 add_subdirectory("${CHIAKI_DIR}/third-party" "${CMAKE_CURRENT_BINARY_DIR}/chiaki-third-party" EXCLUDE_FROM_ALL)
 
 # gf-complete calls __cpuidex without including <intrin.h>: MSVC accepts it,

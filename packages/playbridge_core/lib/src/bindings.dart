@@ -118,6 +118,7 @@ class PBBindings {
     setLogMask = _lib.lookupFunction<Void Function(Uint32), void Function(int)>('pb_set_log_mask');
     free = _lib.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('pb_free');
     version = _lib.lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>('pb_version');
+    setCaFile = _lib.lookupFunction<Void Function(Pointer<Utf8>), void Function(Pointer<Utf8>)>('pb_set_ca_file');
     errorString = _lib.lookupFunction<Pointer<Utf8> Function(Int32), Pointer<Utf8> Function(int)>('pb_error_string');
 
     discoveryStart = _lib.lookupFunction<Int32 Function(), int Function()>('pb_discovery_start');
@@ -181,6 +182,7 @@ class PBBindings {
   late final void Function(Pointer<Void>) free;
   late final Pointer<Utf8> Function() version;
   late final Pointer<Utf8> Function(int) errorString;
+  late final void Function(Pointer<Utf8>) setCaFile;
 
   late final int Function() discoveryStart;
   late final void Function() discoveryStop;

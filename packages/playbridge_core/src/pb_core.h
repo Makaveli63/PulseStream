@@ -62,6 +62,9 @@ PB_API void pb_set_log_mask(uint32_t log_mask);
 PB_API void pb_free(void *ptr);
 PB_API const char *pb_version(void);
 PB_API const char *pb_error_string(int32_t err);
+/** Mobile: PEM bundle of trusted root certificates for HTTPS (PSN). Call
+ *  before any PSN request. */
+PB_API void pb_set_ca_file(const char *path);
 
 /* ---------------------------------------------------------------------- */
 /* Discovery / wake-up                                                     */

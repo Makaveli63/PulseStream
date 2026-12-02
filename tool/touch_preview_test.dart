@@ -29,8 +29,10 @@ void main() {
       final icons =
           '${Platform.environment['FLUTTER_ROOT'] ?? '/opt/flutter'}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf';
       if (File(icons).existsSync()) await _font('MaterialIcons', [icons]);
-      t.view.physicalSize = const Size(844, 390) * 2;
+      t.view.physicalSize = const Size(932, 430) * 2;
       t.view.devicePixelRatio = 2;
+      t.view.padding = const FakeViewPadding(left: 118, right: 118, bottom: 42);
+      t.view.viewPadding = const FakeViewPadding(left: 118, right: 118, bottom: 42);
       final s = AppSettings()
         ..touchStyle = style
         ..touchOpacity = 0.8;
@@ -45,7 +47,7 @@ void main() {
                 const DecoratedBox(
                   decoration: BoxDecoration(gradient: LinearGradient(colors: [Color(0xFF3A5068), Color(0xFF7A5A3A)])),
                 ),
-                TouchControls(settings: s, editing: editing, onEditDone: () {}),
+                TouchControls(settings: s, editing: editing, onEditDone: () {}, onMenu: () {}),
               ],
             ),
           ),

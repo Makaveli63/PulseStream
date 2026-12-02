@@ -55,7 +55,15 @@ class _Element {
 }
 
 class TouchControls extends StatefulWidget {
-  const TouchControls({super.key, this.settings, this.opacity, this.editing = false, this.onEditDone});
+  const TouchControls({
+    super.key,
+    this.settings,
+    this.opacity,
+    this.editing = false,
+    this.onEditDone,
+    this.onMenu,
+    this.onHiddenChanged,
+  });
 
   /// Style, layout, haptics… (defaults when null).
   final AppSettings? settings;
@@ -66,6 +74,10 @@ class TouchControls extends StatefulWidget {
   /// Layout editor: drag the elements, resize the selected one.
   final bool editing;
   final VoidCallback? onEditDone;
+
+  /// PulseStream menu (a button of the controller when given).
+  final VoidCallback? onMenu;
+  final ValueChanged<bool>? onHiddenChanged;
 
   @override
   State<TouchControls> createState() => _TouchControlsState();
@@ -109,6 +121,7 @@ class _TouchControlsState extends State<TouchControls> {
   void _toggleHidden() {
     if (_hidden) {
       setState(() => _hidden = false);
+      widget.onHiddenChanged?.call(false);
       return;
     }
     // release everything before hiding
@@ -122,6 +135,7 @@ class _TouchControlsState extends State<TouchControls> {
       ..ry = 0;
     _pad.push();
     setState(() => _hidden = true);
+    widget.onHiddenChanged?.call(true);
   }
 
   List<_Element> _elements(double w, double h) {
@@ -232,7 +246,7 @@ class _TouchControlsState extends State<TouchControls> {
       _Element(
         'hide',
         Size(small * 0.8, small * 0.8),
-        Offset(w / 2, unit * 1.9 + small / 2),
+        Offset(w / 2 - small * 0.55, unit * 1.9 + small / 2),
         (k) => _RoundButton(
           icon: Icons.visibility_off_rounded,
           size: small * 0.8 * k,
@@ -241,6 +255,19 @@ class _TouchControlsState extends State<TouchControls> {
           },
         ),
       ),
+      if (widget.onMenu != null)
+        _Element(
+          'menu',
+          Size(small * 0.8, small * 0.8),
+          Offset(w / 2 + small * 0.55, unit * 1.9 + small / 2),
+          (k) => _RoundButton(
+            icon: Icons.more_horiz_rounded,
+            size: small * 0.8 * k,
+            onChanged: (d) {
+              if (d && !widget.editing) widget.onMenu!();
+            },
+          ),
+        ),
     ];
   }
 
@@ -249,33 +276,44 @@ class _TouchControlsState extends State<TouchControls> {
     _alpha = (widget.opacity ?? _s.touchOpacity).clamp(0.1, 1.0);
     _style = _s.touchStyle;
     _haptics = _s.touchHaptics;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final w = box.maxWidth, h = box.maxHeight;
-        final elements = _elements(w, h);
-        final editing = widget.editing;
-        final tapToggle = _s.touchTapToggle && !editing;
-        if (_hidden && !editing) {
-          // hidden: one tap anywhere brings the controls back
-          return GestureDetector(behavior: HitTestBehavior.opaque, onTap: _toggleHidden);
-        }
-        return Material(
-          type: MaterialType.transparency,
-          child: RepaintBoundary(
-            child: Stack(
-              children: [
-                if (tapToggle)
-                  Positioned.fill(
-                    child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _toggleHidden),
-                  ),
-                if (editing) Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: 0.35))),
-                for (final e in elements) _place(e, w, h, editing),
-                if (editing) _editBar(w),
-              ],
+    // keep clear of the notch / Dynamic Island and the rounded corners
+    final safe = MediaQuery.viewPaddingOf(context);
+    final inset = EdgeInsets.only(
+      left: math.max(safe.left, 8),
+      right: math.max(safe.right, 8),
+      top: math.max(safe.top, 4),
+      bottom: math.max(safe.bottom * 0.7, 6),
+    );
+    return Padding(
+      padding: inset,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final w = box.maxWidth, h = box.maxHeight;
+          final elements = _elements(w, h);
+          final editing = widget.editing;
+          final tapToggle = _s.touchTapToggle && !editing;
+          if (_hidden && !editing) {
+            // hidden: one tap anywhere brings the controls back
+            return GestureDetector(behavior: HitTestBehavior.opaque, onTap: _toggleHidden);
+          }
+          return Material(
+            type: MaterialType.transparency,
+            child: RepaintBoundary(
+              child: Stack(
+                children: [
+                  if (tapToggle)
+                    Positioned.fill(
+                      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _toggleHidden),
+                    ),
+                  if (editing) Positioned.fill(child: ColoredBox(color: Colors.black.withValues(alpha: 0.35))),
+                  for (final e in elements) _place(e, w, h, editing),
+                  if (editing) _editBar(w),
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 

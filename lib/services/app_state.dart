@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:playbridge_core/playbridge_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -149,6 +150,7 @@ class AppState extends ChangeNotifier {
       _resolveArt(c);
     }
     if (core.isReady) {
+      if (isMobile) await _installCaBundle();
       _startGamepadWatch();
       _logSub = core.logs.listen((l) {
         logs.add(l);
@@ -160,6 +162,19 @@ class AppState extends ChangeNotifier {
       _applyRemap();
     }
     notifyListeners();
+  }
+
+  /// libcurl (PSN requests in the native core) has no usable system CA store
+  /// on Android / iOS: give it the Mozilla bundle shipped with the app.
+  Future<void> _installCaBundle() async {
+    try {
+      final data = await rootBundle.load('assets/certs/cacert.pem');
+      final file = File('${Directory.systemTemp.path}${Platform.pathSeparator}pulsestream_cacert.pem');
+      await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
+      core.setCaFile(file.path);
+    } catch (e) {
+      debugPrint('CA bundle: $e');
+    }
   }
 
   void _applyRemap() {
