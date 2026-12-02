@@ -39,9 +39,11 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
   String? _error;
   int _progress = 0;
 
-  /// Sign in by scanning a QR code with the phone (PlayStation App / camera).
-  /// Default on desktop/TV; on a phone the e-mail form is the default.
-  late bool _qr = !(Platform.isAndroid || Platform.isIOS);
+  /// Sign in with the PlayStation App: on desktop by scanning the QR code,
+  /// on a phone the app is opened directly to approve the sign-in.
+  bool _qr = true;
+
+  bool get _phone => Platform.isAndroid || Platform.isIOS;
   bool _gettingNpsso = false;
 
   bool get _inApp => Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
@@ -130,6 +132,46 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
     }
   }
 
+  /// Phone: Sony's page shows a QR code that encodes a PlayStation App link
+  /// (id.sonyentertainmentnetwork.com/id/PSsignin/?code=…). Open that link
+  /// directly: the PlayStation App asks to approve, and once back here the
+  /// page (still polling) completes the sign-in on its own.
+  Future<void> _openPsApp() async {
+    final web = _web;
+    if (web == null) return;
+    String? code, cid;
+    for (var i = 0; i < 20 && code == null; i++) {
+      try {
+        final raw = await web.runJavaScriptReturningResult(
+          'JSON.stringify({c:((document.body.innerText||"").match(/\\b\\d{6}\\b/)||[""])[0],u:location.href})',
+        );
+        var text = raw is String ? raw : '$raw';
+        if (text.startsWith('"')) text = jsonDecode(text) as String; // double-encoded on Android
+        final j = jsonDecode(text) as Map<String, dynamic>;
+        final c = j['c'] as String? ?? '';
+        if (c.isNotEmpty) {
+          code = c;
+          cid = Uri.tryParse(j['u'] as String? ?? '')?.queryParameters['cid'];
+        }
+      } catch (_) {}
+      if (code == null) await Future.delayed(const Duration(milliseconds: 400));
+    }
+    if (!mounted) return;
+    if (code == null) {
+      showGlassToast(context, 'La page de Sony charge encore, réessayez', icon: Icons.hourglass_top_rounded);
+      return;
+    }
+    final link = Uri.https('id.sonyentertainmentnetwork.com', '/id/PSsignin/', {
+      'code': code,
+      if (cid != null && cid.isNotEmpty) 'cid': cid,
+      'service_entity': 'urn:service-entity:psn',
+    });
+    final ok = await launchUrl(link, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      showGlassToast(context, 'Appli PlayStation introuvable', icon: Icons.error_rounded);
+    }
+  }
+
   void _setQr(bool qr) {
     setState(() => _qr = qr);
     _web?.loadRequest(PsnAuth.loginUrl(qr: qr, duid: AppState.instance.psnClientDuid));
@@ -205,10 +247,28 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
             child: GlassSegmented<bool>(
               value: _qr,
               values: const [true, false],
-              label: (v) => v ? 'Code QR (appli PlayStation)' : 'E-mail et mot de passe',
+              label: (v) => v ? (_phone ? 'Appli PlayStation' : 'Code QR (appli PlayStation)') : 'E-mail et mot de passe',
               onChanged: _setQr,
             ),
           ),
+          if (_phone && _qr) ...[
+            GlassButton(
+              label: 'Se connecter avec l\'appli PlayStation',
+              icon: Icons.open_in_new_rounded,
+              prominent: true,
+              expand: true,
+              height: 54,
+              onTap: _openPsApp,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 10, 4, 14),
+              child: Text(
+                'L\'appli PlayStation s\'ouvre : validez la connexion, puis revenez dans PulseStream. '
+                'Le compte est lié automatiquement.',
+                style: G.caption.copyWith(color: G.secondary, fontWeight: FontWeight.w400, height: 1.4),
+              ),
+            ),
+          ],
           if (_inApp) _webView() else ..._desktopSteps(),
         ],
         const SizedBox(height: 18),
@@ -232,7 +292,7 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
   }
 
   Widget _webView() => SizedBox(
-    height: MediaQuery.sizeOf(context).height * 0.68,
+    height: MediaQuery.sizeOf(context).height * (_phone && _qr ? 0.42 : 0.68),
     child: GlassPanel(
       radius: 30,
       child: Stack(
