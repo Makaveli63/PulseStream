@@ -19,6 +19,34 @@
 #import <netinet/in.h>
 
 #include "pb_core.h"
+#include <dlfcn.h>
+
+// The native core is force-loaded into the app executable, where dart:ffi
+// finds it (DynamicLibrary.process()). With use_frameworks! this plugin is a
+// separate framework that would otherwise link its own copy of the core:
+// the session would then run in one copy while the plugin reads frames and
+// pushes controller input into another (black picture, dead controllers).
+// Resolve every core function at runtime, exactly like dart:ffi does.
+#define PB_SYM(ret, name, params, args) \
+  static ret pbx_##name params { \
+    static ret(*fn) params = NULL; \
+    if (!fn) fn = (ret(*) params)dlsym(RTLD_DEFAULT, #name); \
+    if (!fn) return (ret)0; \
+    return fn args; \
+  }
+#define PB_SYM_VOID(name, params, args) \
+  static void pbx_##name params { \
+    static void(*fn) params = NULL; \
+    if (!fn) fn = (void(*) params)dlsym(RTLD_DEFAULT, #name); \
+    if (fn) fn args; \
+  }
+PB_SYM(void *, pb_video_copy_pixel_buffer, (void), ())
+PB_SYM_VOID(pb_video_set_frame_listener, (PBFrameListener l, void *u), (l, u))
+PB_SYM_VOID(pb_input_set_state,
+            (int32_t s, uint32_t b, uint8_t l2, uint8_t r2, int16_t lx, int16_t ly, int16_t rx, int16_t ry),
+            (s, b, l2, r2, lx, ly, rx, ry))
+PB_SYM_VOID(pb_input_motion, (float a, float b, float c, float d, float e, float f), (a, b, c, d, e, f))
+PB_SYM_VOID(pb_input_phone_motion, (float a, float b, float c, float d, float e, float f), (a, b, c, d, e, f))
 
 // Same bit values as ChiakiControllerButton
 enum {
@@ -36,7 +64,7 @@ enum {
 
 @implementation PBVideoTexture
 - (CVPixelBufferRef _Nullable)copyPixelBuffer {
-  return (CVPixelBufferRef)pb_video_copy_pixel_buffer();
+  return (CVPixelBufferRef)pbx_pb_video_copy_pixel_buffer();
 }
 @end
 
@@ -75,7 +103,7 @@ static void PBOnFrame(void *user) {
 }
 
 - (void)disposeVideo {
-  pb_video_set_frame_listener(NULL, NULL);
+  pbx_pb_video_set_frame_listener(NULL, NULL);
   if (self.textureId >= 0) [self.textures unregisterTexture:self.textureId];
   self.textureId = -1;
   self.texture = nil;
@@ -87,7 +115,7 @@ static void PBOnFrame(void *user) {
     [self disposeVideo];
     self.texture = [[PBVideoTexture alloc] init];
     self.textureId = [self.textures registerTexture:self.texture];
-    pb_video_set_frame_listener(PBOnFrame, (__bridge void *)self);
+    pbx_pb_video_set_frame_listener(PBOnFrame, (__bridge void *)self);
     result(@(self.textureId));
   } else if ([m isEqualToString:@"disposeVideoTexture"]) {
     [self disposeVideo];
@@ -97,7 +125,7 @@ static void PBOnFrame(void *user) {
     result(nil);
   } else if ([m isEqualToString:@"setGamepadCapture"]) {
     self.capture = [call.arguments boolValue];
-    if (!self.capture) pb_input_set_state(PB_INPUT_SOURCE_PLATFORM, 0, 0, 0, 0, 0, 0, 0);
+    if (!self.capture) pbx_pb_input_set_state(PB_INPUT_SOURCE_PLATFORM, 0, 0, 0, 0, 0, 0, 0);
     result(nil);
   } else if ([m isEqualToString:@"setSwapConfirm"]) {
     self.swapConfirm = [call.arguments boolValue];
@@ -161,7 +189,7 @@ static void PBOnFrame(void *user) {
       if (!weakSelf.capture) return;
       GCRotationRate r = mo.rotationRate;
       GCAcceleration g = mo.gravity, u = mo.userAcceleration;
-      pb_input_motion((float)r.x, (float)r.y, (float)r.z, (float)(g.x + u.x), (float)(g.y + u.y),
+      pbx_pb_input_motion((float)r.x, (float)r.y, (float)r.z, (float)(g.x + u.x), (float)(g.y + u.y),
                       (float)(g.z + u.z));
     };
   }
@@ -204,7 +232,7 @@ static int16_t PBAxis(float v) {
   if (l2) b |= PBAnalogL2;
   if (r2) b |= PBAnalogR2;
   // GameController: up is +1; PlayStation: up is negative
-  pb_input_set_state(PB_INPUT_SOURCE_PLATFORM, b, l2, r2, PBAxis(gp.leftThumbstick.xAxis.value),
+  pbx_pb_input_set_state(PB_INPUT_SOURCE_PLATFORM, b, l2, r2, PBAxis(gp.leftThumbstick.xAxis.value),
                      PBAxis(-gp.leftThumbstick.yAxis.value), PBAxis(gp.rightThumbstick.xAxis.value),
                      PBAxis(-gp.rightThumbstick.yAxis.value));
 }
@@ -275,14 +303,14 @@ static int16_t PBAxis(float v) {
     }
     gs[2] = g[2];
     as[2] = a[2];
-    pb_input_phone_motion((float)gs[0], (float)gs[1], (float)gs[2], (float)as[0], (float)as[1], (float)as[2]);
+    pbx_pb_input_phone_motion((float)gs[0], (float)gs[1], (float)gs[2], (float)as[0], (float)as[1], (float)as[2]);
   }];
 }
 
 // ------------------------------------------------------------- screenshot
 
 - (void)screenshot:(FlutterResult)result {
-  CVPixelBufferRef pb = (CVPixelBufferRef)pb_video_copy_pixel_buffer();
+  CVPixelBufferRef pb = (CVPixelBufferRef)pbx_pb_video_copy_pixel_buffer();
   if (!pb) {
     result(nil);
     return;
