@@ -7,6 +7,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../util/bytes.dart';
@@ -51,15 +52,34 @@ abstract final class PsnAuth {
       'psn:clientapp referenceDataService:countryConfig.read '
       'pushNotification:webSocket.desktop.connect sessionManager:remotePlaySession.system.update';
 
+  /// Prefix of a Remote Play client device UID (same as chiaki-ng's
+  /// `DUID_PREFIX`), followed by 16 random bytes in hexadecimal.
+  static const _duidPrefix = '0000000700410080';
+
+  /// Builds a client device identifier in Sony's format. Passed as `duid=`
+  /// on the sign-in URL so the token is bound to this device; without it the
+  /// push-notification server rejects the token with HTTP 403.
+  static String generateDuid() {
+    final r = Random.secure();
+    final b = StringBuffer(_duidPrefix);
+    for (var i = 0; i < 16; i++) {
+      b.write(r.nextInt(256).toRadixString(16).padLeft(2, '0'));
+    }
+    return b.toString();
+  }
+
   /// [qr]: Sony's "scan with your phone" sign-in page (the one PlayStation
   /// PC games use), shown first with a "sign in manually" fallback.
-  static Uri loginUrl({String locale = 'fr_FR', bool qr = false}) => Uri.parse(
+  /// [duid]: this device's identifier (see [generateDuid]); required for
+  /// Remote Play over the Internet.
+  static Uri loginUrl({String locale = 'fr_FR', bool qr = false, String? duid}) => Uri.parse(
     'https://auth.api.sonyentertainmentnetwork.com/2.0/oauth/authorize'
     '?service_entity=urn:service-entity:psn&response_type=code&client_id=$_clientId'
     '&redirect_uri=${Uri.encodeQueryComponent(redirectUri)}'
     '&scope=${Uri.encodeQueryComponent(_scope)}'
     '&request_locale=$locale&ui=pr&service_logo=ps&layout_type=popup&smcid=remoteplay'
     '&prompt=always&PlatformPrivacyWs1=minimal'
+    '${duid != null && duid.isNotEmpty ? '&duid=$duid' : ''}'
     '${qr ? '&elements_visibility=showPSSignInPC' : ''}',
   );
 

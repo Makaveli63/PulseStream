@@ -30,6 +30,7 @@ class AppState extends ChangeNotifier {
   static const _kSettings = 'settings_v1';
   static const _kPsn = 'psn_v1';
   static const _kPsnApp = 'psn_app_v1';
+  static const _kPsnDuid = 'psn_duid_v1';
 
   final core = PulseStreamCore.instance;
   late SharedPreferences _prefs;
@@ -246,6 +247,18 @@ class AppState extends ChangeNotifier {
     final fresh = await PsnAuth.refreshApp(t.refreshToken);
     await _saveApp(fresh);
     return fresh.accessToken;
+  }
+
+  /// Stable identifier of this device, generated once and kept. Sent as
+  /// `duid=` on the PSN sign-in URL so Sony binds the token to the device;
+  /// the Remote Play push server refuses a token without it (HTTP 403).
+  String get psnClientDuid {
+    var d = _prefs.getString(_kPsnDuid);
+    if (d == null || d.isEmpty) {
+      d = PsnAuth.generateDuid();
+      _prefs.setString(_kPsnDuid, d);
+    }
+    return d;
   }
 
   Future<void> psnSignOut() async {

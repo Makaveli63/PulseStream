@@ -73,7 +73,7 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
             },
           ),
         )
-        ..loadRequest(PsnAuth.loginUrl(qr: _qr));
+        ..loadRequest(PsnAuth.loginUrl(qr: _qr, duid: AppState.instance.psnClientDuid));
     } else {
       // Desktop: watch the clipboard for the redirect address.
       _clipboardTimer = Timer.periodic(const Duration(milliseconds: 800), (_) async {
@@ -97,7 +97,10 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
 
   Future<void> _openBrowser() async {
     await Clipboard.setData(const ClipboardData(text: ''));
-    final ok = await launchUrl(PsnAuth.loginUrl(qr: _qr), mode: LaunchMode.externalApplication);
+    final ok = await launchUrl(
+      PsnAuth.loginUrl(qr: _qr, duid: AppState.instance.psnClientDuid),
+      mode: LaunchMode.externalApplication,
+    );
     setState(() {
       _browserOpened = ok;
       _error = ok ? null : 'Impossible d\'ouvrir le navigateur.';
@@ -123,13 +126,13 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
         _busy = false;
         _error = e.toString();
       });
-      _web?.loadRequest(PsnAuth.loginUrl(qr: _qr));
+      _web?.loadRequest(PsnAuth.loginUrl(qr: _qr, duid: AppState.instance.psnClientDuid));
     }
   }
 
   void _setQr(bool qr) {
     setState(() => _qr = qr);
-    _web?.loadRequest(PsnAuth.loginUrl(qr: qr));
+    _web?.loadRequest(PsnAuth.loginUrl(qr: qr, duid: AppState.instance.psnClientDuid));
   }
 
   /// After sign-in, the WebView holds Sony's single sign-on cookie: read it

@@ -382,10 +382,10 @@ class _StreamScreenState extends State<StreamScreen> {
     if (reason.contains('Crash')) return 'Le service Remote Play de la console a planté. Redémarrez la console.';
     if (reason.contains('Version')) return 'Version du protocole non prise en charge par la console.';
     if (reason.contains('PSN Connection Failed')) {
-      return 'PlayStation Network refuse la connexion pour le moment : Sony limite le nombre de tentatives '
-          'par compte. Fermez complètement les autres applis Remote Play (Asobi, PXPlay, PS Remote Play) '
-          'sur tous vos appareils, attendez une vingtaine de minutes sans réessayer, puis lancez une seule '
-          'tentative.';
+      return 'PlayStation Network refuse la connexion. Dans Réglages, déconnectez puis reconnectez votre '
+          'compte PSN : la connexion à distance exige désormais un identifiant d\'appareil, ajouté lors '
+          'd\'une nouvelle connexion. Si l\'erreur persiste juste après plusieurs essais, attendez une '
+          'vingtaine de minutes (Sony limite les tentatives) puis réessayez une seule fois.';
     }
     if (reason.contains('Connection Refused')) {
       return 'Connexion refusée. La Lecture à distance est-elle activée et la console appairée ?';
