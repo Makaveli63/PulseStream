@@ -150,6 +150,7 @@ class SessionConfig {
     this.hardwareDecode = true,
     this.audio = true,
     this.audioBufferMs = 60,
+    this.packetLossMax = 0,
     this.psnToken,
     this.duid,
   });
@@ -169,6 +170,7 @@ class SessionConfig {
     this.hardwareDecode = true,
     this.audio = true,
     this.audioBufferMs = 80,
+    this.packetLossMax = 0,
   })  : host = '',
         registKey = Uint8List(16),
         morning = Uint8List(16);
@@ -187,6 +189,10 @@ class SessionConfig {
   final int fps;
   final int bitrateKbps;
   final VideoCodec codec;
+  /// Highest packet loss reported to the console (0 = chiaki default 5 %).
+  /// The console lowers its bitrate live from these reports: a higher cap
+  /// lets it react to a weak Internet / 4G-5G link without restarting.
+  final double packetLossMax;
   final bool dualSense;
   final bool hardwareDecode;
   final bool audio;
@@ -377,7 +383,7 @@ class PulseStreamCore {
         cfg.ref.hwDecode = c.hardwareDecode ? 1 : 0;
         cfg.ref.audioEnabled = c.audio ? 1 : 0;
         cfg.ref.audioBufferMs = c.audioBufferMs;
-        cfg.ref.packetLossMax = 0;
+        cfg.ref.packetLossMax = c.packetLossMax;
         final duid = c.duid;
         if (c.viaPsn && duid != null) {
           cfg.ref.psnToken = c.psnToken!.toNativeUtf8(allocator: arena);

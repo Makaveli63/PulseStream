@@ -155,6 +155,23 @@ class _StreamScreenState extends State<StreamScreen> {
   bool get _everStreamed => _sessionStart != null;
 
   bool _onMobileData = false;
+  int _dataWarned = 0; // 1 = 80 % warned, 2 = limit reached warned
+
+  void _checkDataLimit() {
+    final limit = state.settings.dataLimitGb * 1e9;
+    if (!_onMobileData || limit <= 0 || _dataWarned >= 2) return;
+    final used = state.dataUsageThisMonth.mobile + _dataBytes;
+    final level = used >= limit ? 2 : (used >= limit * 0.8 ? 1 : 0);
+    if (level <= _dataWarned) return;
+    _dataWarned = level;
+    showGlassToast(
+      context,
+      level == 2
+          ? 'Limite de données mobiles atteinte (${StatsOverlay.formatData(used)})'
+          : '80 % de la limite de données mobiles · qualité réduite à la prochaine session',
+      icon: Icons.data_usage_rounded,
+    );
+  }
 
   Future<void> _start() async {
     setState(() {
@@ -214,6 +231,23 @@ class _StreamScreenState extends State<StreamScreen> {
         final cap = s.internetBitrateKbps;
         bitrate = bitrate > 0 ? math.min(bitrate, cap) : math.min(res.defaultBitrate, cap);
       }
+      // Monthly mobile data limit: past 80 %, a much lighter stream.
+      final limit = s.dataLimitGb * 1e9;
+      if (onMobile && limit > 0) {
+        final used = state.dataUsageThisMonth.mobile;
+        _dataWarned = used >= limit ? 2 : (used >= limit * 0.8 ? 1 : 0);
+        if (_dataWarned > 0) {
+          if (res.height > 540) res = Resolution.p540;
+          bitrate = math.min(bitrate > 0 ? bitrate : res.defaultBitrate, 3000);
+          final pct = (used / limit * 100).round();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              showGlassToast(context, '$pct % de la limite de données mobiles · qualité réduite',
+                  icon: Icons.data_usage_rounded);
+            }
+          });
+        }
+      }
       final cap = _resCap;
       if (cap != null && cap.height < res.height) {
         res = cap; // lowered by the automatic quality
@@ -244,6 +278,7 @@ class _StreamScreenState extends State<StreamScreen> {
                 hardwareDecode: s.hardwareDecode,
                 audio: s.audioEnabled,
                 audioBufferMs: s.audioBufferMs < 80 ? 80 : s.audioBufferMs,
+                packetLossMax: 0.15,
               )
             : SessionConfig(
                 host: c!.host,
@@ -260,6 +295,7 @@ class _StreamScreenState extends State<StreamScreen> {
                 hardwareDecode: s.hardwareDecode,
                 audio: s.audioEnabled,
                 audioBufferMs: s.audioBufferMs,
+                packetLossMax: onMobile ? 0.15 : 0,
               ),
       );
       _sessionRunning = true;
@@ -348,6 +384,7 @@ class _StreamScreenState extends State<StreamScreen> {
           final s = core.stats();
           // data used: measured video bitrate + ~0.1 Mb/s of audio and control
           if (s.running) _dataBytes += (s.bitrateMbps + 0.1) * 1e6 / 8;
+          _checkDataLimit();
           final lost = s.framesLost - _stats.framesLost;
           _recentLoss = (_recentLoss * 0.6) + (lost > 0 ? lost : 0);
           setState(() => _stats = s);

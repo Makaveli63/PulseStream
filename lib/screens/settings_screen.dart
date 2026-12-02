@@ -178,6 +178,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               value: s.internetBitrateKbps.toDouble(),
               onChanged: (v) => _update(() => s.internetBitrateKbps = v.round()),
             ),
+            _segmentRow<int>('Limite données mobiles / mois', s.dataLimitGb, const [0, 10, 20, 50, 100],
+                (g) => g == 0 ? 'Aucune' : '$g Go', (g) => _update(() => s.dataLimitGb = g),
+                subtitle: s.dataLimitGb == 0
+                    ? 'Alerte et qualité réduite à l\'approche de la limite'
+                    : 'Alerte à 80 % puis qualité réduite (540p · 3 Mbps) jusqu\'à la fin du mois'),
             Builder(builder: (context) {
               final u = AppState.instance.dataUsageThisMonth;
               return GlassRow(
@@ -185,7 +190,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 iconColor: G.green,
                 title: 'Données utilisées ce mois-ci',
                 subtitle: '${StatsOverlay.formatData(u.mobile + u.other)} au total · '
-                    '${StatsOverlay.formatData(u.mobile)} en données mobiles (estimation)',
+                    '${StatsOverlay.formatData(u.mobile)} en données mobiles'
+                    '${s.dataLimitGb > 0 ? ' (${(u.mobile / (s.dataLimitGb * 1e9) * 100).round()} % de la limite)' : ''}'
+                    ' · estimation',
                 trailing: GlassButton(
                   label: 'Remettre à zéro',
                   onTap: () => setState(AppState.instance.resetDataUsage),

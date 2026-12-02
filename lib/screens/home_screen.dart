@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:quick_actions/quick_actions.dart';
 
 import '../models/console.dart';
 import '../services/app_state.dart';
@@ -32,7 +34,35 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _autoResume();
     });
+    _setupShortcuts();
   }
+
+  // Home-screen shortcuts (long press on the app icon): "Jouer" on each
+  // console, most recently used first.
+  void _setupShortcuts() {
+    if (!(Platform.isAndroid || Platform.isIOS)) return;
+    const qa = QuickActions();
+    qa.initialize((type) {
+      if (!mounted || !type.startsWith('play:')) return;
+      _resumed = true;
+      final c = state.consoles.where((e) => e.mac == type.substring(5)).firstOrNull;
+      if (c != null && !_inStream) _play(c);
+    });
+    _refreshShortcuts();
+  }
+
+  void _refreshShortcuts() {
+    if (!(Platform.isAndroid || Platform.isIOS)) return;
+    const qa = QuickActions();
+    final last = state.settings.lastConsoleMac;
+    final list = [...state.consoles]..sort((a, b) => (b.mac == last ? 1 : 0) - (a.mac == last ? 1 : 0));
+    qa.setShortcutItems([
+      for (final c in list.take(3))
+        ShortcutItem(type: 'play:${c.mac}', localizedTitle: list.length == 1 ? 'Jouer' : 'Jouer · ${c.nickname}'),
+    ]).catchError((_) {});
+  }
+
+  static bool _inStream = false;
 
   @override
   void dispose() {
@@ -58,7 +88,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _stream(Widget screen) async {
+    if (_inStream) return;
+    _inStream = true;
     state.stopDiscovery();
+    try {
+      await _pushStream(screen);
+    } finally {
+      _inStream = false;
+    }
+    if (mounted) _refreshShortcuts();
+  }
+
+  Future<void> _pushStream(Widget screen) async {
     await Navigator.of(context).push(
       PageRouteBuilder(
         opaque: true,
@@ -86,6 +127,14 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _wake(RegisteredConsole c) {
+    // Away from home the local wake packet can't reach the console: a PSN
+    // session wakes a PS5 from rest mode (like Remote Play), so start one.
+    final away = state.discoveredFor(c) == null;
+    if (away && (c.duidHex?.isNotEmpty ?? false) && state.psnSignedIn) {
+      showGlassToast(context, 'Réveil de ${c.nickname} via Internet…', icon: Icons.public_rounded);
+      _play(c);
+      return;
+    }
     try {
       state.core.wakeup(c.host, c.registKey, ps5: c.ps5);
       showGlassToast(context, 'Réveil de ${c.nickname} envoyé', icon: Icons.power_settings_new_rounded);

@@ -51,6 +51,7 @@ class AppSettings {
     s.hdr = j['hdr'] as bool? ?? false;
     s.mobileProfile = j['mobile_profile'] as bool? ?? true;
     s.mobileBitrateKbps = j['mobile_bitrate'] as int? ?? 8000;
+    s.dataLimitGb = j['data_limit_gb'] as int? ?? 0;
     s.internetResolution = Resolution.values.firstWhere((r) => r.name == j['internet_resolution'], orElse: () => Resolution.p720);
     s.internetBitrateKbps = j['internet_bitrate'] as int? ?? 8000;
     s.fullEffects = j['full_effects'] as bool? ?? false;
@@ -132,6 +133,9 @@ class AppSettings {
   /// keep it smooth, like Asobi away from home.
   bool mobileProfile = true;
   int mobileBitrateKbps = 8000;
+  /// Monthly mobile data allowance for PulseStream, in GB (0 = no limit).
+  /// Warns at 80 % / 100 % and lowers the quality past 80 %.
+  int dataLimitGb = 0;
 
   /// Playing through PlayStation Network (away from the console): the stream
   /// crosses the Internet, so it is capped like chiaki-ng's remote profile.
@@ -236,6 +240,7 @@ class AppSettings {
     'hdr': hdr,
     'mobile_profile': mobileProfile,
     'mobile_bitrate': mobileBitrateKbps,
+    'data_limit_gb': dataLimitGb,
     'internet_resolution': internetResolution.name,
     'internet_bitrate': internetBitrateKbps,
     'full_effects': fullEffects,
