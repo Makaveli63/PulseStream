@@ -597,9 +597,8 @@ BLANCHE = dict(WHITE, **PURPLE, wing=('#FFFFFF', '#E7E2F1'), core=[(0, '#9A5CEB'
                well=[(0, '#3C1484'), (.8, '#5A24A8'), (1, '#8A4FE0')])
 
 VARIANTS = {
-    'icon': make_neon(NOIRE, 'sunset'),      # black controller, purple (default)
+    # icon and icon_dark come from the user's artwork: tool/icons/from_photo.py
     'icon_sunset': make_neon(NEON, NIGHT),   # blue neon
-    'icon_dark': make_neon(BLANCHE, 'sunset'),  # white controller, purple
 }
 
 
