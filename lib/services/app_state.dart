@@ -237,15 +237,13 @@ class AppState extends ChangeNotifier {
     if (sig == _widgetSig) return;
     _widgetSig = sig;
     try {
+      final report = await core.widgetSave(data);
+      logs.add(LogLine(report != null && report.contains('OK') ? 3 : 1, 'Widget : $report'));
       final group = await core.appGroupId() ?? 'group.com.pulsestream.app';
-      debugPrint('widget: app group $group');
       await HomeWidget.setAppGroupId(group);
-      for (final e in data.entries) {
-        await HomeWidget.saveWidgetData<String>(e.key, e.value);
-      }
       await HomeWidget.updateWidget(iOSName: 'PulseStreamWidget');
     } catch (e) {
-      debugPrint('widget: $e');
+      logs.add(LogLine(1, 'Widget : $e'));
     }
   }
 

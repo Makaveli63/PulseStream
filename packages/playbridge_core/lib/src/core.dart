@@ -483,6 +483,17 @@ class PulseStreamCore {
     }
   }
 
+  /// iOS: writes the widget data into every shared app group; returns which
+  /// groups were usable ("group.x OK, group.y refusé").
+  Future<String?> widgetSave(Map<String, String> values) async {
+    if (!Platform.isIOS) return null;
+    try {
+      return await _channel.invokeMethod<String>('widgetSave', values);
+    } catch (e) {
+      return 'erreur $e';
+    }
+  }
+
   /// Vibrate the phone itself when no controller is connected (touch controls).
   bool phoneHaptics = true;
 

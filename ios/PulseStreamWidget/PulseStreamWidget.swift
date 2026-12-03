@@ -9,10 +9,11 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-// Same group as the app; sideloading tools rename it, so read the real one
-// from the provisioning profile embedded in the extension (or derive it from
-// the renamed bundle id: com.pulsestream.app.TEAMID.widget).
-private let appGroup: String = {
+// Same groups as the app; sideloading tools rename them, so read the real
+// ones from the provisioning profile embedded in the extension, plus names
+// derived from the renamed bundle id (com.pulsestream.app.TEAMID.widget).
+private let appGroups: [String] = {
+  var out: [String] = []
   if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
     let data = try? Data(contentsOf: url),
     let text = String(data: data, encoding: .isoLatin1),
@@ -20,14 +21,36 @@ private let appGroup: String = {
     let xml = String(text[start.lowerBound..<end.upperBound]).data(using: .isoLatin1),
     let plist = try? PropertyListSerialization.propertyList(from: xml, format: nil) as? [String: Any],
     let ent = plist["Entitlements"] as? [String: Any],
-    let groups = ent["com.apple.security.application-groups"] as? [String], !groups.isEmpty
+    let groups = ent["com.apple.security.application-groups"] as? [String]
   {
-    return groups.first(where: { $0.contains("pulsestream") }) ?? groups[0]
+    out = groups
   }
   var bid = Bundle.main.bundleIdentifier ?? "com.pulsestream.app.widget"
   if bid.hasSuffix(".widget") { bid.removeLast(".widget".count) }
-  return bid.hasPrefix("com.pulsestream.app") ? "group." + bid : "group.com.pulsestream.app"
+  for g in ["group." + bid, "group.com.pulsestream.app"] where !out.contains(g) { out.append(g) }
+  return out
 }()
+
+private func groupOK(_ g: String) -> Bool {
+  FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: g) != nil
+}
+
+/// The group the app wrote to (the one holding "console"), if any.
+private func sharedDefaults() -> UserDefaults? {
+  for g in appGroups where groupOK(g) {
+    if let d = UserDefaults(suiteName: g), d.string(forKey: "console") != nil { return d }
+  }
+  return nil
+}
+
+/// Why the widget has nothing to show (displayed instead of the game).
+private func diagnostic() -> String {
+  let usable = appGroups.filter(groupOK)
+  if usable.isEmpty {
+    return "Partage bloqué par l'outil d'installation"
+  }
+  return "Ouvre PulseStream une fois"
+}
 
 struct PlayEntry: TimelineEntry {
   let date: Date
@@ -36,6 +59,7 @@ struct PlayEntry: TimelineEntry {
   let hours: String
   let art: UIImage?
   let logo: UIImage?
+  var note: String = ""
 }
 
 private func loadImage(_ url: String?, maxWidth: CGFloat) async -> UIImage? {
@@ -66,7 +90,10 @@ struct PlayProvider: TimelineProvider {
   }
 
   private func makeEntry() async -> PlayEntry {
-    let d = UserDefaults(suiteName: appGroup)
+    let d = sharedDefaults()
+    if d == nil {
+      return PlayEntry(date: Date(), console: "PlayStation", game: "", hours: "", art: nil, logo: nil, note: diagnostic())
+    }
     let art = await loadImage(d?.string(forKey: "image"), maxWidth: 800)
     let logo = await loadImage(d?.string(forKey: "logo"), maxWidth: 300)
     return PlayEntry(
@@ -103,6 +130,10 @@ struct PlayWidgetView: View {
         Text(small ? entry.game : ([entry.game, entry.hours].filter { !$0.isEmpty }.joined(separator: " · ")))
           .font(.system(size: small ? 11 : 13, weight: .medium))
           .foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+      }
+      if !entry.note.isEmpty {
+        Text(entry.note).font(.system(size: 10, weight: .medium))
+          .foregroundStyle(.white.opacity(0.75)).lineLimit(2)
       }
       if small, !entry.hours.isEmpty {
         Text(entry.hours).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.8))

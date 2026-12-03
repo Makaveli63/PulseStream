@@ -94,11 +94,12 @@ static void PBOnFrame(void *user) {
 
 @implementation PlaybridgeCorePlugin
 
-// App group shared with the home-screen widget. Sideloading tools rename it
-// (e.g. group.com.pulsestream.app.TEAMID): read the real one from the
-// provisioning profile embedded by the signer, else derive it from the
+// App groups shared with the home-screen widget. Sideloading tools rename
+// them (e.g. group.com.pulsestream.app.TEAMID): read the real ones from the
+// provisioning profile embedded by the signer, plus names derived from the
 // (also renamed) bundle id.
-+ (NSString *)appGroupId {
++ (NSArray<NSString *> *)appGroups {
+  NSMutableArray<NSString *> *out = [NSMutableArray array];
   NSString *path = [[NSBundle mainBundle] pathForResource:@"embedded" ofType:@"mobileprovision"];
   NSData *data = path ? [NSData dataWithContentsOfFile:path] : nil;
   if (data) {
@@ -111,15 +112,45 @@ static void PBOnFrame(void *user) {
                                                                       options:0 format:nil error:nil];
       NSArray *groups = plist[@"Entitlements"][@"com.apple.security.application-groups"];
       for (id g in groups) {
-        if ([g isKindOfClass:[NSString class]] && [g containsString:@"pulsestream"]) return g;
+        if ([g isKindOfClass:[NSString class]] && ![out containsObject:g]) {
+          if ([g containsString:@"pulsestream"]) [out insertObject:g atIndex:0];
+          else [out addObject:g];
+        }
       }
-      if ([groups.firstObject isKindOfClass:[NSString class]]) return groups.firstObject;
     }
   }
   NSString *bid = [NSBundle mainBundle].bundleIdentifier ?: @"com.pulsestream.app";
-  NSString *base = @"com.pulsestream.app";
-  if ([bid hasPrefix:base]) return [@"group." stringByAppendingString:bid];
-  return @"group.com.pulsestream.app";
+  for (NSString *g in @[ [@"group." stringByAppendingString:bid], @"group.com.pulsestream.app" ]) {
+    if (![out containsObject:g]) [out addObject:g];
+  }
+  return out;
+}
+
++ (NSString *)appGroupId {
+  for (NSString *g in [self appGroups]) {
+    if ([[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:g]) return g;
+  }
+  return [self appGroups].firstObject;
+}
+
+// Writes the widget data into every group this app may share with the
+// widget; returns what happened, for the in-app log.
++ (NSString *)widgetSave:(NSDictionary *)values {
+  NSMutableArray *report = [NSMutableArray array];
+  for (NSString *g in [self appGroups]) {
+    BOOL ok = [[NSFileManager defaultManager] containerURLForSecurityApplicationGroupIdentifier:g] != nil;
+    if (ok) {
+      NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:g];
+      for (NSString *k in values) {
+        id v = values[k];
+        if ([v isKindOfClass:[NSString class]]) [d setObject:v forKey:k];
+      }
+      [d setObject:[NSDate date] forKey:@"updated"];
+      [d synchronize];
+    }
+    [report addObject:[NSString stringWithFormat:@"%@ %@", g, ok ? @"OK" : @"refusé"]];
+  }
+  return [report componentsJoinedByString:@", "];
 }
 
 + (void)registerWithRegistrar:(NSObject<FlutterPluginRegistrar> *)registrar {
@@ -184,6 +215,8 @@ static void PBOnFrame(void *user) {
     result(nil);
   } else if ([m isEqualToString:@"appGroupId"]) {
     result([PlaybridgeCorePlugin appGroupId]);
+  } else if ([m isEqualToString:@"widgetSave"]) {
+    result([PlaybridgeCorePlugin widgetSave:call.arguments]);
   } else if ([m isEqualToString:@"networkInfo"]) {
     result([self networkInfo]);
   } else if ([m isEqualToString:@"setGyroSensor"]) {
