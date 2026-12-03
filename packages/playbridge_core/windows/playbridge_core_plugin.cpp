@@ -183,6 +183,7 @@ void PlaybridgeCorePlugin::HandleMethodCall(const flutter::MethodCall<flutter::E
     }
     IDXGIAdapter* adapter = nullptr;
     if (gpu) registrar_->GetGraphicsAdapter(&adapter);
+    if (!gpu) pb_video_d3d11_disable();
     const bool use_gpu = gpu && pb_video_d3d11_setup(adapter) != 0;
     if (adapter) adapter->Release();
     if (use_gpu) {

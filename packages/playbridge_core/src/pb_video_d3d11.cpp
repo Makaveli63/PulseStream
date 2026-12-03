@@ -47,6 +47,7 @@ int g_surf_w = 0, g_surf_h = 0;
 int g_front = -1;
 int g_in_use = -1;
 bool g_failed_once = false;
+bool g_enabled = false; // off in compatibility mode: frames then go through the CPU buffer
 
 template <typename T> void release(T *&p)
 {
@@ -201,10 +202,19 @@ void publish(int idx, int w, int h)
 
 extern "C" {
 
+PB_API void pb_video_d3d11_disable(void)
+{
+	g_enabled = false;
+}
+
 PB_API int32_t pb_video_d3d11_setup(void *adapter)
 {
+	g_enabled = false;
 	if(g_dev)
+	{
+		g_enabled = true;
 		return 1;
+	}
 	if(g_failed_once)
 		return 0;
 	IDXGIAdapter *a = static_cast<IDXGIAdapter *>(adapter);
@@ -234,6 +244,7 @@ PB_API int32_t pb_video_d3d11_setup(void *adapter)
 		mt->Release();
 	}
 	CHIAKI_LOGI(&pb_log, "D3D11 renderer ready: frames stay on the GPU");
+	g_enabled = true;
 	return 1;
 }
 
@@ -259,7 +270,7 @@ PB_API void pb_video_d3d11_release(void)
 
 void *pb_d3d11_device(void)
 {
-	return g_dev;
+	return g_enabled ? g_dev : nullptr;
 }
 
 bool pb_d3d11_present_texture(void *texture, int index, int w, int h)

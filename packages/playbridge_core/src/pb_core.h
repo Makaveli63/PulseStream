@@ -218,6 +218,7 @@ PB_API void pb_video_release_frame(void);
  *  BGRA textures: use pb_video_d3d11_acquire()/release() instead of the
  *  RGBA buffer. */
 PB_API int32_t pb_video_d3d11_setup(void *adapter);
+PB_API void pb_video_d3d11_disable(void); // compatibility mode (CPU pixel buffer)
 /** Shared HANDLE of the latest frame (or NULL); pair with release. */
 PB_API void *pb_video_d3d11_acquire(int32_t *width, int32_t *height);
 PB_API void pb_video_d3d11_release(void);
