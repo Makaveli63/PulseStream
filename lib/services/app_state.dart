@@ -255,7 +255,11 @@ class AppState extends ChangeNotifier {
     final mac = settings.lastConsoleMac;
     final c = consoles.where((e) => e.mac == mac).firstOrNull ?? consoles.firstOrNull;
     final own = c?.lastGame;
-    final g = own?.bestImage != null ? own : (accountLastGame ?? own ?? heroGame ?? recentGames.firstOrNull);
+    // Same picture as the app: a game with key art first (a console's last
+    // game known only by its id must not hide the account's game).
+    bool art(GameInfo? x) => (x?.bestImage ?? '').startsWith('http');
+    final g = [own, accountLastGame, heroGame, ...recentGames].firstWhere(art, orElse: () => null) ??
+        own ?? accountLastGame ?? recentGames.firstOrNull;
     final minutes = playMinutesFor(g);
     final hours = minutes == null || minutes <= 0
         ? ''
