@@ -515,11 +515,15 @@ static int16_t PBAxis(float v) {
     GCDeviceHaptics *haptics = c.haptics;
     if (!haptics) continue;
     padVibrated = YES;
+    @try {
     [self hapticKey:[NSValue valueWithNonretainedObject:c]
              engine:^CHHapticEngine * {
                return [haptics createEngineWithLocality:GCHapticsLocalityDefault];
              }
           intensity:intensity];
+    } @catch (NSException *e) {
+      NSLog(@"PulseStream: controller rumble ignored (%@)", e.reason);
+    }
   }
   // touch controls: the phone itself vibrates (like a controller would)
   BOOL phoneOn = phone && !padVibrated && CHHapticEngine.capabilitiesForHardware.supportsHaptics;
@@ -531,6 +535,8 @@ static int16_t PBAxis(float v) {
 }
 
 // ------------------------------------------------------------ adaptive triggers
+
+static float PBClamp01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
 static float PBZoneStrength(const uint8_t *d, int zone) {
   uint32_t packed = (uint32_t)d[2] | ((uint32_t)d[3] << 8) | ((uint32_t)d[4] << 16) | ((uint32_t)d[5] << 24);
@@ -552,13 +558,14 @@ static float PBZoneStrength(const uint8_t *d, int zone) {
   }
   switch (type) {
     case 0x01:  // simple resistance: start, force
-      [t setModeFeedbackWithStartPosition:d[0] / 255.0f resistiveStrength:d[1] / 255.0f];
+      [t setModeFeedbackWithStartPosition:PBClamp01(d[0] / 255.0f) resistiveStrength:PBClamp01(d[1] / 255.0f)];
       break;
     case 0x02:  // simple section: start, end
-      [t setModeWeaponWithStartPosition:d[0] / 255.0f endPosition:d[1] / 255.0f resistiveStrength:0.6f];
+      if (d[1] > d[0]) [t setModeWeaponWithStartPosition:d[0] / 255.0f endPosition:d[1] / 255.0f resistiveStrength:0.6f];
+      else [t setModeFeedbackWithStartPosition:PBClamp01(d[0] / 255.0f) resistiveStrength:0.6f];
       break;
     case 0x06:  // simple vibration: frequency, amplitude, start
-      [t setModeVibrationWithStartPosition:d[2] / 255.0f amplitude:d[1] / 255.0f frequency:d[0] / 255.0f];
+      [t setModeVibrationWithStartPosition:PBClamp01(d[2] / 255.0f) amplitude:PBClamp01(d[1] / 255.0f) frequency:PBClamp01(d[0] / 255.0f)];
       break;
     case 0x21:  // feedback: per-zone strengths
       if (first < 0) {
@@ -572,25 +579,25 @@ static float PBZoneStrength(const uint8_t *d, int zone) {
         }
         [t setModeFeedbackWithResistiveStrengths:s];
       } else {
-        [t setModeFeedbackWithStartPosition:first / 9.0f resistiveStrength:PBZoneStrength(d, first)];
+        [t setModeFeedbackWithStartPosition:PBClamp01(first / 9.0f) resistiveStrength:PBZoneStrength(d, first)];
       }
       break;
     case 0x25:  // weapon: start zone, end zone, strength
       if (first < 0) {
         [t setModeOff];
       } else {
-        [t setModeWeaponWithStartPosition:first / 9.0f
-                              endPosition:(last > first ? last : first + 1) / 9.0f
-                        resistiveStrength:((d[2] & 7) + 1) / 8.0f];
+        float start = PBClamp01(first / 9.0f), end = PBClamp01((last > first ? last : first + 1) / 9.0f);
+        if (end <= start) start = MAX(0.0f, end - 0.1f);
+        [t setModeWeaponWithStartPosition:start endPosition:end resistiveStrength:((d[2] & 7) + 1) / 8.0f];
       }
       break;
     case 0x26:  // vibration: zones, amplitudes, frequency
       if (first < 0) {
         [t setModeOff];
       } else {
-        [t setModeVibrationWithStartPosition:first / 9.0f
+        [t setModeVibrationWithStartPosition:PBClamp01(first / 9.0f)
                                    amplitude:PBZoneStrength(d, first)
-                                   frequency:MIN(d[8] / 40.0f, 1.0f)];
+                                   frequency:PBClamp01(d[8] / 40.0f)];
       }
       break;
     default:  // 0x05 off and unknown effects
@@ -604,8 +611,14 @@ static float PBZoneStrength(const uint8_t *d, int zone) {
     for (GCController *c in [GCController controllers]) {
       if (![c.physicalInputProfile isKindOfClass:[GCDualSenseGamepad class]]) continue;
       GCDualSenseGamepad *ds = (GCDualSenseGamepad *)c.physicalInputProfile;
-      [self applyTrigger:ds.leftTrigger type:typeL data:l];
-      [self applyTrigger:ds.rightTrigger type:typeR data:r];
+      // GameController throws on out-of-range positions: never let a game's
+      // trigger effect take the app down.
+      @try {
+        [self applyTrigger:ds.leftTrigger type:typeL data:l];
+        [self applyTrigger:ds.rightTrigger type:typeR data:r];
+      } @catch (NSException *e) {
+        NSLog(@"PulseStream: trigger effect ignored (%@)", e.reason);
+      }
     }
   }
 }

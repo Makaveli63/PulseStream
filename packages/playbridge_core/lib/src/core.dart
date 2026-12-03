@@ -449,6 +449,10 @@ class PulseStreamCore {
         ly.clamp(-32768, 32767), rx.clamp(-32768, 32767), ry.clamp(-32768, 32767));
   }
 
+  /// Physical controllers' buttons (PBButtons bits) plus left stick
+  /// directions (bits 24-27: left, right, up, down), for menu navigation.
+  int navState() => _ready ? _b.inputNavState() : 0;
+
   /// Touchpad: action 0 down, 1 move, 2 up. Coordinates in 1920x1080 space.
   int touch(int action, int id, double x, double y) =>
       _ready ? _b.inputTouch(action, id, x.clamp(0, 1919).round(), y.clamp(0, 1079).round()) : -1;

@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'screens/splash_screen.dart';
 import 'ui/glass.dart';
 import 'widgets/game_backdrop.dart';
+import 'widgets/gamepad_nav.dart';
+
+final appNavigatorKey = GlobalKey<NavigatorState>();
 
 class PulseStreamApp extends StatelessWidget {
   const PulseStreamApp({super.key});
@@ -25,6 +28,7 @@ class PulseStreamApp extends StatelessWidget {
     );
     return MaterialApp(
       title: 'PulseStream',
+      navigatorKey: appNavigatorKey,
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
       darkTheme: ThemeData(
@@ -42,8 +46,11 @@ class PulseStreamApp extends StatelessWidget {
         progressIndicatorTheme: const ProgressIndicatorThemeData(color: G.accent),
       ),
       // One shared aurora behind every page, so the glass has something to refract.
-      builder: (context, child) => AuroraBackground(
-        child: Stack(fit: StackFit.expand, children: [const HeroBackdrop(), ?child]),
+      builder: (context, child) => GamepadNav(
+        navigatorKey: appNavigatorKey,
+        child: AuroraBackground(
+          child: Stack(fit: StackFit.expand, children: [const HeroBackdrop(), ?child]),
+        ),
       ),
       home: const SplashScreen(),
     );

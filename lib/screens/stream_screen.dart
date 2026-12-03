@@ -18,6 +18,7 @@ import '../ui/glass.dart';
 import '../widgets/game_backdrop.dart';
 import '../widgets/lens.dart';
 import '../widgets/stats_overlay.dart';
+import '../widgets/gamepad_nav.dart';
 import '../widgets/touch_controls.dart';
 
 enum _Phase { waking, connecting, streaming, ended }
@@ -131,11 +132,14 @@ class _StreamScreenState extends State<StreamScreen> {
       await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     }
     await core.setKeepScreenOn(true);
+    GamepadNav.paused = true;
     await core.setGamepadCapture(true);
   }
 
   Future<void> _leaveStreamMode() async {
-    await core.setGamepadCapture(false);
+    await core.setGamepadCapture(false); // releases buttons still held
+    GamepadNav.paused = false;
+    if (state.isMobile) await core.setGamepadCapture(true); // menus: navigation with the pad
     await core.setKeepScreenOn(false);
     if (_fullscreen) await core.setFullscreen(false);
     if (state.isMobile) {

@@ -169,6 +169,7 @@ PB_API void pb_input_set_state(int32_t source, uint32_t buttons, uint8_t l2, uin
  *  Returns the touch id used by the console (or -1). */
 PB_API int32_t pb_input_touch(int32_t action, int32_t touch_id, uint16_t x, uint16_t y);
 /** Motion sensors (rad/s and g). */
+PB_API uint32_t pb_input_nav_state(void);
 PB_API void pb_input_motion(float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z);
 PB_API void pb_input_set_rumble_enabled(int32_t enabled);
 /* DualSense adaptive triggers on/off (off also releases them). */

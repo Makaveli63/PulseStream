@@ -179,6 +179,8 @@ class AppState extends ChangeNotifier {
         unawaited(repairPsnChain());
       }
       _startGamepadWatch();
+      // Phones: controllers are read by the app all the time (menu navigation).
+      if (isMobile) unawaited(core.setGamepadCapture(true).catchError((_) {}));
       _logSub = core.logs.listen((l) {
         // The same error repeated every second (e.g. local discovery without
         // network access) would bury everything else: once a minute is enough.

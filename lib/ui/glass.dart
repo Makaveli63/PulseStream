@@ -387,7 +387,17 @@ class _PressableState extends State<Pressable> {
               child: AnimatedOpacity(
                 opacity: enabled ? 1 : 0.45,
                 duration: const Duration(milliseconds: 150),
-                child: widget.child,
+                // focus ring (controller / keyboard navigation)
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  foregroundDecoration: ShapeDecoration(
+                    shape: RoundedSuperellipseBorder(
+                      borderRadius: BorderRadius.circular(20),
+                      side: BorderSide(color: focused ? Colors.white.withValues(alpha: 0.9) : Colors.transparent, width: 2),
+                    ),
+                  ),
+                  child: widget.child,
+                ),
               ),
             ),
           );
@@ -705,12 +715,9 @@ class GlassSegmented<T> extends StatelessWidget {
                 children: [
                   for (final v in values)
                     Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          onChanged(v);
-                        },
+                      child: Pressable(
+                        scale: 0.97,
+                        onTap: () => onChanged(v),
                         child: Center(
                           child: Text(
                             label(v),

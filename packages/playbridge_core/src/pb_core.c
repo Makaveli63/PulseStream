@@ -681,6 +681,28 @@ PB_API void pb_input_set_state(int32_t source, uint32_t buttons, uint8_t l2, uin
 	chiaki_mutex_unlock(&g_input_mutex);
 }
 
+PB_API uint32_t pb_input_nav_state(void)
+{
+	// Physical controllers only (not the on-screen pad or the keyboard), for
+	// navigating the app's menus. Bits 0-17: buttons; 24-27: left stick
+	// left / right / up / down.
+	input_init_once();
+	chiaki_mutex_lock(&g_input_mutex);
+	uint32_t r = 0;
+	const int srcs[] = { PB_INPUT_SOURCE_PLATFORM, PB_INPUT_SOURCE_SDL };
+	for(int i = 0; i < 2; i++)
+	{
+		const ChiakiControllerState *s = &g_sources[srcs[i]];
+		r |= s->buttons & 0x3ffff;
+		if(s->left_x < -16000) r |= 1u << 24;
+		if(s->left_x > 16000) r |= 1u << 25;
+		if(s->left_y < -16000) r |= 1u << 26;
+		if(s->left_y > 16000) r |= 1u << 27;
+	}
+	chiaki_mutex_unlock(&g_input_mutex);
+	return r;
+}
+
 PB_API int32_t pb_input_touch(int32_t action, int32_t touch_id, uint16_t x, uint16_t y)
 {
 	input_init_once();

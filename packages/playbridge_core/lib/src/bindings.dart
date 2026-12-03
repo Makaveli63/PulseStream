@@ -160,6 +160,7 @@ class PBBindings {
     inputSetRemap = _lib.lookupFunction<Void Function(Pointer<Int8>, Int32, Uint32), void Function(Pointer<Int8>, int, int)>(
       'pb_input_set_remap',
     );
+    inputNavState = _lib.lookupFunction<Uint32 Function(), int Function()>('pb_input_nav_state');
     inputSetAim = _lib.lookupFunction<Void Function(Int32, Float), void Function(int, double)>('pb_input_set_aim');
     videoAcquireFrame = _lib
         .lookupFunction<
@@ -208,6 +209,7 @@ class PBBindings {
   late final void Function(Pointer<PBStatsStruct>) sessionGetStats;
 
   late final void Function(int, int, int, int, int, int, int, int) inputSetState;
+  late final int Function() inputNavState;
   late final int Function(int, int, int, int) inputTouch;
   late final void Function(double, double, double, double, double, double) inputMotion;
   late final void Function(int) inputSetRumbleEnabled;
