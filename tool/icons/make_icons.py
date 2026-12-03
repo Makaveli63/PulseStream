@@ -68,22 +68,46 @@ TOUCHPAD = mirror([
 ])
 
 
+def bez(p0,p1,p2,t):
+    u=1-t; return (u*u*p0[0]+2*u*t*p1[0]+t*t*p2[0], u*u*p0[1]+2*u*t*p1[1]+t*t*p2[1])
 def palm(x, y, h, lean, col, op):
-    """A palm tree (curved trunk + drooping leaves) engraved on the touchpad."""
-    tx, ty = x + lean, y - h
-    w = h * 0.035
-    out = [f'<path d="M{x - w * 1.6:.1f} {y} Q{x + lean * 0.15 - w:.1f} {y - h * 0.55:.1f} {tx - w * 0.7:.1f} {ty:.1f} '
-           f'L{tx + w * 0.7:.1f} {ty:.1f} Q{x + lean * 0.15 + w:.1f} {y - h * 0.55:.1f} {x + w * 1.6:.1f} {y} Z"/>']
-    for ang, ln in ((-178, 1.0), (-150, 0.85), (-120, 0.6), (-60, 0.6), (-30, 0.85), (-2, 1.0), (155, 0.75), (25, 0.75)):
-        a = math.radians(ang)
-        L = h * 0.5 * ln
+    """Palm tree: slender curved trunk, arched fronds made of fine leaflets."""
+    top = (x + lean, y - h); ctrl = (x + lean * 0.05, y - h * 0.55)
+    L, R = [], []
+    for i in range(25):
+        t = i / 24; p = bez((x, y), ctrl, top, t); q = bez((x, y), ctrl, top, min(1, t + .01))
+        dx, dy = q[0] - p[0], q[1] - p[1]; n = math.hypot(dx, dy) or 1; nx, ny = -dy / n, dx / n
+        w = h * (0.032 - 0.014 * t)
+        L.append((p[0] + nx * w, p[1] + ny * w)); R.append((p[0] - nx * w, p[1] - ny * w))
+    out = ['<path d="M' + ' L'.join(f'{a:.1f} {b:.1f}' for a, b in L + R[::-1]) + 'Z"/>']
+    tx, ty = top
+    fr = ((-178, 1.0, .75), (-152, .92, .55), (-124, .7, .3), (-56, .7, .3), (-28, .92, .55), (-2, 1.0, .75),
+          (160, .62, 1.0), (20, .62, 1.0))
+    for ang, ln, droop in fr:
+        a = math.radians(ang); Lf = h * 0.5 * ln
         side = 1 if math.cos(a) >= 0 else -1
-        ex, ey = tx + math.cos(a) * L, ty + math.sin(a) * L * 0.35 + L * 0.42
-        mx, my = tx + math.cos(a) * L * 0.55, ty + math.sin(a) * L * 0.55 - L * 0.16
-        nx, ny = -math.sin(a) * L * 0.15, math.cos(a) * L * 0.15
-        out.append(f'<path d="M{tx:.1f} {ty:.1f} Q{mx - nx:.1f} {my - ny - L * 0.05:.1f} {ex:.1f} {ey:.1f} '
-                   f'Q{mx + nx:.1f} {my + ny + L * 0.05:.1f} {tx:.1f} {ty:.1f} Z"/>')
-    return f'<g fill="{col}" fill-opacity="{op}">{"".join(out)}</g>'
+        end = (tx + math.cos(a) * Lf, ty + math.sin(a) * Lf * 0.4 + Lf * droop)
+        mid = (tx + math.cos(a) * Lf * 0.65, ty + math.sin(a) * Lf * 0.65 - Lf * 0.22)
+        pts = [bez(top, mid, end, i / 30) for i in range(31)]
+        rib = []
+        for i in range(31):
+            t = i / 30; p = pts[i]; q = pts[min(30, i + 1)] if i < 30 else pts[i]
+            if i == 30: q = (2 * p[0] - pts[29][0], 2 * p[1] - pts[29][1])
+            dx, dy = q[0] - p[0], q[1] - p[1]; n = math.hypot(dx, dy) or 1; ux, uy = dx / n, dy / n
+            rw = 2.2 * (1 - t) + .4
+            rib.append(((p[0] - uy * rw, p[1] + ux * rw), (p[0] + uy * rw, p[1] - ux * rw)))
+            if 2 <= i <= 29 and i % 2 == 0:
+                ll = Lf * 0.3 * math.sin(math.pi * min(1, (t + .08) / 1.0)) ** .7
+                for s in (1, -1):
+                    # leaflet points forward along the rib and hangs down
+                    ang2 = math.atan2(uy, ux) + s * 0.75
+                    ex = p[0] + math.cos(ang2) * ll; ey = p[1] + math.sin(ang2) * ll + ll * 0.45
+                    bw = 3.0
+                    out.append(f'<path d="M{p[0] - uy * bw:.1f} {p[1] + ux * bw:.1f} L{ex:.1f} {ey:.1f} '
+                               f'L{p[0] + uy * bw + ux * 2:.1f} {p[1] - ux * bw + uy * 2:.1f}Z"/>')
+        out.append('<path d="M' + ' L'.join(f'{a[0]:.1f} {a[1]:.1f}' for a, b in rib) + ' L' +
+                   ' L'.join(f'{b[0]:.1f} {b[1]:.1f}' for a, b in rib[::-1]) + 'Z"/>')
+    return f'<g fill="{col}" fill-opacity="{op}">' + ''.join(out) + '</g>'
 
 
 def frond(x, y, ang, length, col, op):
@@ -183,7 +207,7 @@ def controller(theme):
   <path d="{TOUCHPAD}" fill="none" stroke="#fff" stroke-opacity="{t['pad_edge']}" stroke-width="2"/>
   <clipPath id="padClip"><path d="{TOUCHPAD}"/></clipPath>
   <g clip-path="url(#padClip)">
-    {palm(474, 272, 142, -14, t['palm'], t['palm_op'])}{palm(536, 272, 118, 12, t['palm'], t['palm_op'])}
+    {palm(468, 274, 152, -16, t['palm'], t['palm_op'])}{palm(540, 274, 128, 14, t['palm'], t['palm_op'])}
   </g>
   <!-- light bars -->
   <path d="M336 112 L349 248" stroke="#4F7BFF" stroke-width="9" stroke-linecap="round" filter="url(#lightGlow)"/>
