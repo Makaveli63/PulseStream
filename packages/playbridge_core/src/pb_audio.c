@@ -213,8 +213,11 @@ static void audio_frame_cb(uint8_t *buf, size_t buf_size, void *user)
 	size_t count = (size_t)samples * g_audio.channels;
 
 	chiaki_mutex_lock(&g_audio.mutex);
-	// Keep latency bounded: if we are far above target, drop the oldest audio.
-	size_t max_fill = ms_to_samples(g_audio.target_ms * 3);
+	// Keep latency bounded (sound in sync with the picture): above target +
+	// half of it (at least 30 ms), drop the oldest audio back to the target.
+	// It used to wait until 3x the target, so the sound could lag ~200 ms.
+	int slack = g_audio.target_ms / 2 < 30 ? 30 : g_audio.target_ms / 2;
+	size_t max_fill = ms_to_samples(g_audio.target_ms + slack);
 	if(g_audio.ring_fill + count > max_fill || g_audio.ring_fill + count > g_audio.ring_cap)
 	{
 		size_t keep = ms_to_samples(g_audio.target_ms);

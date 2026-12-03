@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <mutex>
+#include <atomic>
 #include <thread>
 
 extern "C" {
@@ -25,7 +26,7 @@ extern "C" {
 
 namespace {
 
-constexpr int kSurfaces = 3;
+constexpr int kSurfaces = 6; // shown + Flutter's + up to 3 waiting + 1 being drawn
 
 struct Surface {
 	ID3D11Texture2D *tex = nullptr;
@@ -141,6 +142,23 @@ Surface g_surf[kSurfaces];
 int g_surf_w = 0, g_surf_h = 0;
 int g_front = -1;
 int g_in_use = -1;
+
+// Frame pacing (like PXPlay's 2-frame buffer + vsync): decoded frames wait in
+// a small queue and one is shown per screen refresh, so bursts from the
+// network come out evenly spaced instead of as stutters.
+int g_queue[kSurfaces];
+int g_qn = 0;
+int g_backlog = 0; // refreshes in a row with a frame still waiting
+std::atomic<bool> g_pacer_on{ false };
+std::thread g_pacer;
+
+bool queued(int c)
+{
+	for(int i = 0; i < g_qn; i++)
+		if(g_queue[i] == c)
+			return true;
+	return false;
+}
 bool g_failed_once = false;
 bool g_enabled = false; // off in compatibility mode: frames then go through the CPU buffer
 
@@ -206,7 +224,9 @@ void free_surfaces()
 		s.handle = nullptr;
 	}
 	g_surf_w = g_surf_h = 0;
+	std::lock_guard<std::mutex> lock(g_mutex);
 	g_front = -1;
+	g_qn = 0;
 }
 
 void free_processor()
@@ -296,21 +316,32 @@ bool ensure_processor(UINT in_w, UINT in_h, UINT out_w, UINT out_h)
 	return true;
 }
 
-// Next surface to write: neither the one shown nor the one Flutter is opening.
+// Next surface to write: not shown, not opened by Flutter, not waiting.
 int pick_back()
 {
 	std::lock_guard<std::mutex> lock(g_mutex);
 	for(int i = 1; i <= kSurfaces; i++)
 	{
 		int c = (g_front + i + kSurfaces) % kSurfaces;
-		if(c != g_front && c != g_in_use)
+		if(c != g_front && c != g_in_use && !queued(c))
 			return c;
+	}
+	// all busy: reuse the oldest waiting frame (it is dropped)
+	if(g_qn > 0)
+	{
+		int c = g_queue[0];
+		for(int i = 1; i < g_qn; i++)
+			g_queue[i - 1] = g_queue[i];
+		g_qn--;
+		return c;
 	}
 	return 0;
 }
 
 void publish(int idx, int w, int h)
 {
+	(void)w;
+	(void)h;
 	// Flutter reads the surface from another D3D11 device with no keyed
 	// mutex: wait until the GPU has really finished writing it, otherwise
 	// half-drawn frames can show up.
@@ -329,12 +360,90 @@ void publish(int idx, int w, int h)
 	}
 	else
 		g_ctx->Flush();
+	if(g_pacer_on)
+	{
+		std::lock_guard<std::mutex> lock(g_mutex);
+		if(g_qn >= 3) // never more than 3 frames (50 ms) behind
+		{
+			for(int i = 1; i < g_qn; i++)
+				g_queue[i - 1] = g_queue[i];
+			g_qn--;
+		}
+		g_queue[g_qn++] = idx;
+		return;
+	}
 	{
 		std::lock_guard<std::mutex> lock(g_mutex);
 		g_front = idx;
-		(void)w;
-		(void)h;
 	}
+	pb_video_notify_frame();
+}
+
+// Shows the next waiting frame on each refresh of the desktop compositor
+// (DwmFlush returns right after it composed a frame, i.e. on vsync).
+void pacer_loop()
+{
+	typedef HRESULT(WINAPI * DwmFlushFn)(void);
+	HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+	DwmFlushFn flush = dwm ? (DwmFlushFn)GetProcAddress(dwm, "DwmFlush") : nullptr;
+	if(!flush)
+	{
+		g_pacer_on = false;
+		return;
+	}
+	CHIAKI_LOGI(&pb_log, "D3D11 frame pacing on the display refresh (2-frame buffer)");
+	int fast = 0;
+	while(g_pacer_on)
+	{
+		auto t0 = std::chrono::steady_clock::now();
+		HRESULT hr = flush();
+		auto dt = std::chrono::steady_clock::now() - t0;
+		// no compositor to wait for (or it returned at once): don't spin
+		if(FAILED(hr) || dt < std::chrono::microseconds(1500))
+		{
+			if(++fast > 30)
+				std::this_thread::sleep_for(std::chrono::milliseconds(4));
+		}
+		else
+			fast = 0;
+		bool show = false;
+		{
+			std::lock_guard<std::mutex> lock(g_mutex);
+			if(g_qn > 0)
+			{
+				// A frame still waiting after this one for a whole second means
+				// we run one refresh late for good: catch up by skipping one.
+				int take = 0;
+				if(g_qn > 1)
+				{
+					if(++g_backlog > 60)
+					{
+						take = 1;
+						g_backlog = 0;
+					}
+				}
+				else
+					g_backlog = 0;
+				int c = g_queue[take];
+				for(int i = take + 1; i < g_qn; i++)
+					g_queue[i - take - 1] = g_queue[i];
+				g_qn -= take + 1;
+				g_front = c;
+				show = true;
+			}
+		}
+		if(show)
+			pb_video_notify_frame();
+	}
+}
+
+void start_pacer()
+{
+	if(g_pacer_on)
+		return;
+	g_pacer_on = true;
+	g_pacer = std::thread(pacer_loop);
+	g_pacer.detach();
 }
 
 void free_views()
@@ -579,6 +688,7 @@ PB_API int32_t pb_video_d3d11_setup(void *adapter)
 	}
 	CHIAKI_LOGI(&pb_log, "D3D11 renderer ready: frames stay on the GPU");
 	g_enabled = true;
+	start_pacer();
 	return 1;
 }
 
@@ -600,6 +710,13 @@ PB_API void pb_video_d3d11_release(void)
 {
 	std::lock_guard<std::mutex> lock(g_mutex);
 	g_in_use = -1;
+}
+
+void pb_d3d11_reset_pacing(void)
+{
+	std::lock_guard<std::mutex> lock(g_mutex);
+	g_qn = 0;
+	g_backlog = 0;
 }
 
 void *pb_d3d11_device(void)

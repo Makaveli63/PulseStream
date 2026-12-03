@@ -53,11 +53,14 @@ typedef struct {
 ChiakiErrorCode pb_video_start(const PBVideoParams *params);
 void pb_video_stop(void);
 /** ChiakiVideoSampleCallback */
+// Texture listener: a frame is ready (pb_video_ffmpeg.c)
+void pb_video_notify_frame(void);
 #ifdef _WIN32
 // Windows GPU presenter (pb_video_d3d11.cpp)
 void *pb_d3d11_device(void); // ID3D11Device* once pb_video_d3d11_setup succeeded
 bool pb_d3d11_present_texture(void *texture, int index, int w, int h);
 bool pb_d3d11_present_bgra(const uint8_t *bgra, int w, int h);
+void pb_d3d11_reset_pacing(void); // new stream: empty the frame queue
 #endif
 // Ask the console for a full (IDR) frame after the decoder lost its references.
 void pb_request_idr(void);

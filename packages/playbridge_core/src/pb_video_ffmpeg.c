@@ -78,6 +78,14 @@ PB_API void pb_video_set_frame_listener(PBFrameListener listener, void *user)
 	g_listener = listener;
 }
 
+// Tells the texture a new frame is ready (the D3D11 pacer calls it on vblank).
+void pb_video_notify_frame(void)
+{
+	PBFrameListener l = g_listener;
+	if(l)
+		l(g_listener_user);
+}
+
 // FFmpeg's own warnings and errors (corrupt slices, concealment...) into the
 // Journal, at most a few per second.
 static void pb_av_log(void *avcl, int level, const char *fmt, va_list vl)
@@ -266,6 +274,9 @@ ChiakiErrorCode pb_video_start(const PBVideoParams *params)
 	av_log_set_callback(pb_av_log);
 	v->n_in = v->n_dec = v->n_shown = v->n_skip = v->n_overrun = 0;
 	v->stat_ms = 0;
+#ifdef _WIN32
+	pb_d3d11_reset_pacing();
+#endif
 
 	const AVCodec *codec = avcodec_find_decoder(chiaki_codec_is_h265(params->codec) ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264);
 	if(!codec)
@@ -456,9 +467,7 @@ static void present_frame(PBVideo *v, AVFrame *src)
 			v->front_h = h;
 			v->presented++;
 			chiaki_mutex_unlock(&v->frame_mutex);
-			PBFrameListener l = g_listener;
-			if(l)
-				l(g_listener_user);
+			// (the D3D11 presenter notifies the texture itself, paced on vblank)
 		}
 		return;
 	}
@@ -568,9 +577,6 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 			v->n_shown++;
 			chiaki_mutex_unlock(&v->frame_mutex);
 			av_frame_unref(v->frame);
-			PBFrameListener l = g_listener;
-			if(l)
-				l(g_listener_user);
 			continue;
 		}
 #endif
