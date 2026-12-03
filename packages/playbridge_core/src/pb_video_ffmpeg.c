@@ -160,7 +160,34 @@ static enum AVPixelFormat get_format(AVCodecContext *ctx, const enum AVPixelForm
 	for(const enum AVPixelFormat *p = fmts; *p != AV_PIX_FMT_NONE; p++)
 	{
 		if(v->hw_device && *p == v->hw_fmt)
+		{
+#ifdef _WIN32
+			// Like PXPlay: decoder textures also bindable as shader resources,
+			// so the renderer samples them directly.
+			if(*p == AV_PIX_FMT_D3D11 && pb_d3d11_device() && ctx->hw_device_ctx)
+			{
+				AVBufferRef *fr = NULL;
+				if(avcodec_get_hw_frames_parameters(ctx, ctx->hw_device_ctx, AV_PIX_FMT_D3D11, &fr) >= 0)
+				{
+					AVHWFramesContext *fc = (AVHWFramesContext *)fr->data;
+					AVD3D11VAFramesContext *hw = fc->hwctx;
+					hw->BindFlags |= D3D11_BIND_SHADER_RESOURCE;
+					if(av_hwframe_ctx_init(fr) >= 0)
+					{
+						av_buffer_unref(&ctx->hw_frames_ctx);
+						ctx->hw_frames_ctx = fr;
+						CHIAKI_LOGI(&pb_log, "D3D11 hw_frames_ctx %dx%d, SRV bind forced", fc->width, fc->height);
+					}
+					else
+					{
+						av_buffer_unref(&fr);
+						CHIAKI_LOGW(&pb_log, "D3D11: SRV-bindable decoder surfaces refused, default pool");
+					}
+				}
+			}
+#endif
 			return *p;
+		}
 	}
 	// software fallback: first non hw-accel format
 	for(const enum AVPixelFormat *p = fmts; *p != AV_PIX_FMT_NONE; p++)
