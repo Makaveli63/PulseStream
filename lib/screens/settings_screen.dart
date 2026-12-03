@@ -322,6 +322,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
               trailing: GlassSwitch(value: s.touchTapToggle, onChanged: (v) => _update(() => s.touchTapToggle = v)),
             ),
             GlassRow(
+              icon: Icons.control_camera_rounded,
+              iconColor: G.green,
+              title: 'Joystick gauche flottant',
+              subtitle: 'Le joystick apparaît sous le pouce, où qu\'il se pose',
+              trailing: GlassSwitch(
+                value: s.touchFloatingStick,
+                onChanged: (v) => _update(() => s.touchFloatingStick = v),
+              ),
+            ),
+            _segmentRow<int>('Réponse des joysticks', s.touchResponse, const [0, 1, 2],
+                (v) => AppSettings.touchResponseLabels[v], (v) => _update(() => s.touchResponse = v)),
+            GlassRow(title: 'Zone morte des joysticks', trailing: _value('${(s.touchDeadzone * 100).round()} %')),
+            GlassSlider(min: 0, max: 0.3, value: s.touchDeadzone, onChanged: (v) => _update(() => s.touchDeadzone = v)),
+            GlassRow(
               icon: Icons.vibration_rounded,
               iconColor: const Color(0xFF64D2FF),
               title: 'Retour haptique des boutons',

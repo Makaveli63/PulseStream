@@ -39,6 +39,8 @@ class _PadState {
 double _alpha = 1;
 int _style = 0; // 0 glass, 1 honeycomb, 2 transparent
 bool _haptics = true;
+double _deadzone = 0.08;
+double _curve = 1.0; // response exponent: >1 precise, <1 fast
 
 /// One movable element of the on-screen controller.
 class _Element {
@@ -155,7 +157,7 @@ class _TouchControlsState extends State<TouchControls> {
         'l2',
         Size(unit * 1.6, unit),
         Offset(16 + unit * 0.8, topY),
-        (k) => _RoundButton(label: 'L2', size: unit * k, wide: true, onChanged: (d) => _trigger(true, d)),
+        (k) => _RoundButton(label: 'L2', size: unit * k, wide: true, pill: true, onChanged: (d) => _trigger(true, d)),
       ),
       _Element(
         'l1',
@@ -173,7 +175,7 @@ class _TouchControlsState extends State<TouchControls> {
         'r2',
         Size(unit * 1.6, unit),
         Offset(w - 16 - unit * 0.8, topY),
-        (k) => _RoundButton(label: 'R2', size: unit * k, wide: true, onChanged: (d) => _trigger(false, d)),
+        (k) => _RoundButton(label: 'R2', size: unit * k, wide: true, pill: true, onChanged: (d) => _trigger(false, d)),
       ),
       _Element(
         'touchpad',
@@ -202,14 +204,24 @@ class _TouchControlsState extends State<TouchControls> {
         'dpad',
         Size(unit * 3, unit * 3),
         outer ? lowLeft : highLeft,
-        (k) => _DPad(size: unit * k, onChanged: _button),
+        (k) => _RadialPad(
+          size: unit * 3 * k,
+          onChanged: _button,
+          segments: const [
+            _Segment(PBButtons.dpadUp, icon: Icons.keyboard_arrow_up_rounded),
+            _Segment(PBButtons.dpadRight, icon: Icons.keyboard_arrow_right_rounded),
+            _Segment(PBButtons.dpadDown, icon: Icons.keyboard_arrow_down_rounded),
+            _Segment(PBButtons.dpadLeft, icon: Icons.keyboard_arrow_left_rounded),
+          ],
+        ),
       ),
       _Element(
         'lstick',
-        Size(stick, stick),
+        _s.touchFloatingStick ? Size(stick * 1.9, stick * 1.6) : Size(stick, stick),
         outer ? highLeft : lowLeft,
         (k) => _Stick(
           size: stick * k,
+          zone: _s.touchFloatingStick ? Size(stick * 1.9 * k, stick * 1.6 * k) : null,
           onChanged: (x, y) {
             _pad
               ..lx = x
@@ -219,7 +231,21 @@ class _TouchControlsState extends State<TouchControls> {
           onPress: (d) => _button(PBButtons.l3, d),
         ),
       ),
-      _Element('face', Size(unit * 3, unit * 3), highRight, (k) => _FaceButtons(size: unit * k, onChanged: _button)),
+      _Element(
+        'face',
+        Size(unit * 3, unit * 3),
+        highRight,
+        (k) => _RadialPad(
+          size: unit * 3 * k,
+          onChanged: _button,
+          segments: const [
+            _Segment(PBButtons.triangle, symbol: PsSymbol.triangle, color: G.triangle),
+            _Segment(PBButtons.circle, symbol: PsSymbol.circle, color: G.circle),
+            _Segment(PBButtons.cross, symbol: PsSymbol.cross, color: G.cross),
+            _Segment(PBButtons.square, symbol: PsSymbol.square, color: G.square),
+          ],
+        ),
+      ),
       _Element(
         'rstick',
         Size(stick, stick),
@@ -243,6 +269,17 @@ class _TouchControlsState extends State<TouchControls> {
           icon: Icons.sports_esports_rounded,
           size: unit * 0.8 * k,
           onChanged: (d) => _button(PBButtons.ps, d),
+        ),
+      ),
+      _Element(
+        'l3r3',
+        Size(small * 1.6, small),
+        Offset(w / 2, h - 18 - unit * 0.8 - small * 0.75),
+        (k) => _RoundButton(
+          label: 'L3+R3',
+          size: small * k,
+          wide: true,
+          onChanged: (d) => _button(PBButtons.l3 | PBButtons.r3, d),
         ),
       ),
       _Element(
@@ -278,6 +315,8 @@ class _TouchControlsState extends State<TouchControls> {
     _alpha = (widget.opacity ?? _s.touchOpacity).clamp(0.1, 1.0);
     _style = _s.touchStyle;
     _haptics = _s.touchHaptics;
+    _deadzone = _s.touchDeadzone;
+    _curve = const [1.6, 1.0, 0.7][_s.touchResponse.clamp(0, 2)];
     // keep clear of the notch / Dynamic Island and the rounded corners
     final safe = MediaQuery.viewPaddingOf(context);
     final inset = EdgeInsets.only(
@@ -292,6 +331,8 @@ class _TouchControlsState extends State<TouchControls> {
         builder: (context, box) {
           final w = box.maxWidth, h = box.maxHeight;
           final elements = _elements(w, h);
+          // the floating stick's zone sits under every other control
+          elements.sort((a, b) => (a.id == 'lstick' ? 0 : 1) - (b.id == 'lstick' ? 0 : 1));
           final editing = widget.editing;
           final tapToggle = _s.touchTapToggle && !editing;
           if (_hidden && !editing) {
@@ -445,19 +486,18 @@ class _TouchControlsState extends State<TouchControls> {
 
 class _RoundButton extends StatefulWidget {
   const _RoundButton({
-    this.symbol,
     this.label,
     this.icon,
-    this.color,
     required this.size,
     required this.onChanged,
     this.wide = false,
+    this.pill = false,
   });
 
-  final PsSymbol? symbol;
+  /// Trigger: a taller capsule, easier to find with the index finger.
+  final bool pill;
   final String? label;
   final IconData? icon;
-  final Color? color;
   final double size;
   final bool wide;
   final ValueChanged<bool> onChanged;
@@ -483,7 +523,7 @@ class _RoundButtonState extends State<_RoundButton> {
   @override
   Widget build(BuildContext context) {
     final pressed = _pointers.isNotEmpty;
-    final color = widget.color ?? Colors.white;
+    const color = Colors.white;
     return Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: (e) => _set(e.pointer, true),
@@ -495,9 +535,16 @@ class _RoundButtonState extends State<_RoundButton> {
         curve: pressed ? Curves.easeOut : Curves.elasticOut,
         child: Container(
           width: widget.wide ? widget.size * 1.6 : widget.size,
-          height: widget.size,
+          height: widget.pill ? widget.size * 0.82 : widget.size,
           decoration: ShapeDecoration(
-            shape: _shape(widget.size, widget.wide, Colors.white.withValues(alpha: _alpha * (pressed ? 0.7 : 0.35))),
+            shape: widget.pill
+                ? StadiumBorder(
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: _alpha * (pressed ? 0.8 : 0.45)),
+                      width: _style == 2 ? 1.6 : 1.2,
+                    ),
+                  )
+                : _shape(widget.size, widget.wide, Colors.white.withValues(alpha: _alpha * (pressed ? 0.7 : 0.35))),
             gradient: _style == 2 && !pressed
                 ? null
                 : LinearGradient(
@@ -513,13 +560,7 @@ class _RoundButtonState extends State<_RoundButton> {
             shadows: [if (pressed) BoxShadow(color: color.withValues(alpha: _alpha * 0.6), blurRadius: 18)],
           ),
           alignment: Alignment.center,
-          child: widget.symbol != null
-              ? PsSymbolIcon(
-                  widget.symbol!,
-                  size: widget.size * 0.42,
-                  color: color.withValues(alpha: _alpha),
-                )
-              : widget.icon != null
+          child: widget.icon != null
               ? Icon(
                   widget.icon,
                   color: color.withValues(alpha: _alpha),
@@ -531,7 +572,7 @@ class _RoundButtonState extends State<_RoundButton> {
                     fontFamily: G.font,
                     color: color,
                     fontWeight: FontWeight.w700,
-                    fontSize: widget.size * 0.36,
+                    fontSize: widget.size * ((widget.label?.length ?? 0) > 3 ? 0.27 : 0.36),
                   ),
                 ),
         ),
@@ -549,57 +590,190 @@ ShapeBorder _shape(double size, bool wide, Color border) {
   return RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(_style == 1 ? size * 0.3 : size), side: side);
 }
 
-class _DPad extends StatelessWidget {
-  const _DPad({required this.size, required this.onChanged});
+class _Segment {
+  const _Segment(this.bit, {this.symbol, this.icon, this.color});
+  final int bit;
+  final PsSymbol? symbol;
+  final IconData? icon;
+  final Color? color;
+}
+
+/// Four buttons as the segments of one ring (up, right, down, left). The
+/// finger can slide from one segment to the next without lifting, and a
+/// touch on the border between two segments presses both (diagonals,
+/// two face buttons at once).
+class _RadialPad extends StatefulWidget {
+  const _RadialPad({required this.size, required this.segments, required this.onChanged});
   final double size;
+  final List<_Segment> segments;
   final void Function(int bit, bool down) onChanged;
 
   @override
+  State<_RadialPad> createState() => _RadialPadState();
+}
+
+class _RadialPadState extends State<_RadialPad> {
+  final _touches = <int, int>{}; // pointer -> mask of segment indexes
+  int _mask = 0;
+
+  @override
+  void dispose() {
+    for (var i = 0; i < 4; i++) {
+      if (_mask & (1 << i) != 0) widget.onChanged(widget.segments[i].bit, false);
+    }
+    super.dispose();
+  }
+
+  int _hit(Offset local) {
+    final r = widget.size / 2;
+    final v = local - Offset(r, r);
+    if (v.distance < r * 0.16) return 0; // centre: nothing
+    // angle from "up", clockwise, in degrees
+    var a = math.atan2(v.dx, -v.dy) * 180 / math.pi;
+    if (a < 0) a += 360;
+    var m = 0;
+    for (var i = 0; i < 4; i++) {
+      var d = (a - i * 90).abs() % 360;
+      if (d > 180) d = 360 - d;
+      if (d <= 45 - 0.01) m |= 1 << i;
+      // near the border: both neighbours
+      if (d < 45 + 13 && d > 45 - 13) m |= 1 << i;
+    }
+    return m;
+  }
+
+  void _apply() {
+    var m = 0;
+    for (final v in _touches.values) {
+      m |= v;
+    }
+    if (m == _mask) return;
+    final pressed = m & ~_mask;
+    for (var i = 0; i < 4; i++) {
+      final bit = 1 << i;
+      if ((m ^ _mask) & bit != 0) widget.onChanged(widget.segments[i].bit, m & bit != 0);
+    }
+    if (pressed != 0 && _haptics) HapticFeedback.selectionClick();
+    setState(() => _mask = m);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    Widget b(IconData icon, int bit) => _RoundButton(icon: icon, size: size, onChanged: (d) => onChanged(bit, d));
-    return SizedBox(
-      width: size * 3,
-      height: size * 3,
-      child: Stack(
-        children: [
-          Positioned(left: size, top: 0, child: b(Icons.keyboard_arrow_up_rounded, PBButtons.dpadUp)),
-          Positioned(left: 0, top: size, child: b(Icons.keyboard_arrow_left_rounded, PBButtons.dpadLeft)),
-          Positioned(right: 0, top: size, child: b(Icons.keyboard_arrow_right_rounded, PBButtons.dpadRight)),
-          Positioned(left: size, bottom: 0, child: b(Icons.keyboard_arrow_down_rounded, PBButtons.dpadDown)),
-        ],
+    final s = widget.size;
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (e) {
+        _touches[e.pointer] = _hit(e.localPosition);
+        _apply();
+      },
+      onPointerMove: (e) {
+        if (!_touches.containsKey(e.pointer)) return;
+        _touches[e.pointer] = _hit(e.localPosition);
+        _apply();
+      },
+      onPointerUp: (e) {
+        _touches.remove(e.pointer);
+        _apply();
+      },
+      onPointerCancel: (e) {
+        _touches.remove(e.pointer);
+        _apply();
+      },
+      child: SizedBox(
+        width: s,
+        height: s,
+        child: CustomPaint(
+          painter: _RingPainter(segments: widget.segments, mask: _mask),
+          child: Stack(
+            children: [
+              for (var i = 0; i < 4; i++) _label(i, s),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _label(int i, double s) {
+    final seg = widget.segments[i];
+    final a = i * math.pi / 2;
+    final r = s * 0.335;
+    final c = Offset(s / 2 + math.sin(a) * r, s / 2 - math.cos(a) * r);
+    final pressed = _mask & (1 << i) != 0;
+    final color = (seg.color ?? Colors.white).withValues(alpha: _alpha);
+    final icon = s * 0.17;
+    return Positioned(
+      left: c.dx - icon / 2 - 4,
+      top: c.dy - icon / 2 - 4,
+      child: SizedBox(
+        width: icon + 8,
+        height: icon + 8,
+        child: Center(
+          child: AnimatedScale(
+            scale: pressed ? 0.86 : 1,
+            duration: const Duration(milliseconds: 80),
+            child: seg.symbol != null
+                ? PsSymbolIcon(seg.symbol!, size: icon, color: pressed ? Colors.white : color)
+                : Icon(seg.icon, size: icon * 1.25, color: pressed ? Colors.white : color),
+          ),
+        ),
       ),
     );
   }
 }
 
-class _FaceButtons extends StatelessWidget {
-  const _FaceButtons({required this.size, required this.onChanged});
-  final double size;
-  final void Function(int bit, bool down) onChanged;
+class _RingPainter extends CustomPainter {
+  _RingPainter({required this.segments, required this.mask});
+  final List<_Segment> segments;
+  final int mask;
 
   @override
-  Widget build(BuildContext context) {
-    Widget b(PsSymbol symbol, Color color, int bit) =>
-        _RoundButton(symbol: symbol, color: color, size: size, onChanged: (d) => onChanged(bit, d));
-    return SizedBox(
-      width: size * 3,
-      height: size * 3,
-      child: Stack(
-        children: [
-          Positioned(left: size, top: 0, child: b(PsSymbol.triangle, G.triangle, PBButtons.triangle)),
-          Positioned(left: 0, top: size, child: b(PsSymbol.square, G.square, PBButtons.square)),
-          Positioned(right: 0, top: size, child: b(PsSymbol.circle, G.circle, PBButtons.circle)),
-          Positioned(left: size, bottom: 0, child: b(PsSymbol.cross, G.cross, PBButtons.cross)),
-        ],
-      ),
-    );
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final outer = size.width / 2 - 1;
+    final inner = outer * 0.36;
+    const gap = 0.07; // radians between segments
+    for (var i = 0; i < 4; i++) {
+      final start = -math.pi / 2 + i * math.pi / 2 - math.pi / 4 + gap / 2;
+      const sweep = math.pi / 2 - gap;
+      final path = Path()
+        ..arcTo(Rect.fromCircle(center: c, radius: outer), start, sweep, true)
+        ..arcTo(Rect.fromCircle(center: c, radius: inner), start + sweep, -sweep, false)
+        ..close();
+      final pressed = mask & (1 << i) != 0;
+      final color = segments[i].color ?? Colors.white;
+      if (pressed || _style != 2) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..shader = RadialGradient(
+              colors: pressed
+                  ? [color.withValues(alpha: _alpha * 0.30), color.withValues(alpha: _alpha * 0.60)]
+                  : [Colors.white.withValues(alpha: _alpha * 0.05), Colors.white.withValues(alpha: _alpha * 0.18)],
+            ).createShader(Rect.fromCircle(center: c, radius: outer)),
+        );
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = _style == 2 ? 1.6 : 1.2
+          ..color = Colors.white.withValues(alpha: _alpha * (pressed ? 0.75 : 0.35)),
+      );
+    }
   }
+
+  @override
+  bool shouldRepaint(_RingPainter old) => old.mask != mask;
 }
 
 /// Analog stick. Double-tap-and-hold = L3/R3.
 class _Stick extends StatefulWidget {
-  const _Stick({required this.size, required this.onChanged, required this.onPress});
+  const _Stick({required this.size, required this.onChanged, required this.onPress, this.zone});
   final double size;
+  /// Floating stick: the whole zone is touchable and the stick appears
+  /// under the thumb wherever it lands.
+  final Size? zone;
   final void Function(double x, double y) onChanged;
   final ValueChanged<bool> onPress;
 
@@ -610,24 +784,41 @@ class _Stick extends StatefulWidget {
 class _StickState extends State<_Stick> {
   int? _pointer;
   Offset _knob = Offset.zero;
+  Offset? _origin; // floating: centre of the stick in the zone
   DateTime _lastUp = DateTime.fromMillisecondsSinceEpoch(0);
   bool _clicked = false;
 
+  Offset get _center {
+    final z = widget.zone;
+    final r = widget.size / 2;
+    if (z == null) return Offset(r, r);
+    return _origin ?? Offset(z.width / 2, z.height / 2);
+  }
+
   void _update(Offset local) {
     final r = widget.size / 2;
-    var v = local - Offset(r, r);
+    var v = local - _center;
     if (v.distance > r) v = v / v.distance * r;
     setState(() => _knob = v);
     var x = v.dx / r, y = v.dy / r;
-    // small radial dead zone
+    // radial dead zone, then response curve (precise / normal / fast)
     final mag = math.sqrt(x * x + y * y);
-    if (mag < 0.08) x = y = 0;
+    if (mag <= _deadzone) {
+      x = y = 0;
+    } else {
+      final m = math.pow(((mag - _deadzone) / (1 - _deadzone)).clamp(0.0, 1.0), _curve).toDouble();
+      x = x / mag * m;
+      y = y / mag * m;
+    }
     widget.onChanged(x, y);
   }
 
   void _release() {
     _pointer = null;
-    setState(() => _knob = Offset.zero);
+    setState(() {
+      _knob = Offset.zero;
+      _origin = null;
+    });
     widget.onChanged(0, 0);
     if (_clicked) {
       _clicked = false;
@@ -648,6 +839,15 @@ class _StickState extends State<_Stick> {
           _clicked = true;
           widget.onPress(true);
         }
+        final z = widget.zone;
+        if (z != null) {
+          // the stick appears under the thumb (kept inside the zone)
+          final r = widget.size / 2;
+          _origin = Offset(
+            e.localPosition.dx.clamp(r * 0.6, math.max(r * 0.6, z.width - r * 0.6)),
+            e.localPosition.dy.clamp(r * 0.6, math.max(r * 0.6, z.height - r * 0.6)),
+          );
+        }
         _update(e.localPosition);
       },
       onPointerMove: (e) {
@@ -659,7 +859,8 @@ class _StickState extends State<_Stick> {
       onPointerCancel: (e) {
         if (e.pointer == _pointer) _release();
       },
-      child: SizedBox(
+      child: _floatingFrame(
+        SizedBox(
         width: s,
         height: s,
         child: Stack(
@@ -707,6 +908,32 @@ class _StickState extends State<_Stick> {
             ),
           ],
         ),
+      ),
+      ),
+    );
+  }
+
+  Widget _floatingFrame(Widget stick) {
+    final z = widget.zone;
+    if (z == null) return stick;
+    final c = _center;
+    final r = widget.size / 2;
+    return SizedBox(
+      width: z.width,
+      height: z.height,
+      child: Stack(
+        children: [
+          Positioned(
+            left: c.dx - r,
+            top: c.dy - r,
+            // idle: a fainter stick shows where the zone is
+            child: AnimatedOpacity(
+              opacity: _pointer == null ? 0.55 : 1,
+              duration: const Duration(milliseconds: 150),
+              child: stick,
+            ),
+          ),
+        ],
       ),
     );
   }

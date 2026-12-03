@@ -61,6 +61,9 @@ class AppSettings {
     s.touchHaptics = j['touch_haptics'] as bool? ?? true;
     s.touchTapToggle = j['touch_tap_toggle'] as bool? ?? true;
     s.touchScale = (j['touch_scale'] as num?)?.toDouble() ?? 1.0;
+    s.touchFloatingStick = j['touch_floating_stick'] as bool? ?? true;
+    s.touchDeadzone = (j['touch_deadzone'] as num?)?.toDouble() ?? 0.08;
+    s.touchResponse = j['touch_response'] as int? ?? 1;
     final layout = j['touch_layout'];
     if (layout is Map) {
       s.touchLayout = {
@@ -160,6 +163,12 @@ class AppSettings {
   /// Tap an empty area of the screen to show / hide the controls.
   bool touchTapToggle = true;
   double touchScale = 1.0;
+  /// Left stick appears under the thumb wherever it lands in its zone.
+  bool touchFloatingStick = true;
+  /// Stick dead zone (0..0.3) and response: 0 precise, 1 normal, 2 fast.
+  double touchDeadzone = 0.08;
+  int touchResponse = 1;
+  static const touchResponseLabels = ['Précise', 'Normale', 'Rapide'];
 
   /// Custom layout: element id -> [centre x (0..1), centre y (0..1), scale].
   Map<String, List<double>> touchLayout = {};
@@ -250,6 +259,9 @@ class AppSettings {
     'touch_haptics': touchHaptics,
     'touch_tap_toggle': touchTapToggle,
     'touch_scale': touchScale,
+    'touch_floating_stick': touchFloatingStick,
+    'touch_deadzone': touchDeadzone,
+    'touch_response': touchResponse,
     'touch_layout': touchLayout,
     'gyro_mode': gyroMode,
     'gyro_sens': gyroSensitivity,
