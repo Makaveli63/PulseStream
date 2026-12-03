@@ -140,19 +140,69 @@ class _TouchControlsState extends State<TouchControls> {
     widget.onHiddenChanged?.call(true);
   }
 
+  /// Upright phone: top of the free area under the picture (local px), or
+  /// null in landscape.
+  double? _portraitTop;
+
+  String _key(String id) => _portraitTop != null ? 'p:$id' : id;
+
+  /// Upright phone: everything in the black area under the picture, like a
+  /// controller held under the screen. Shoulders on top, touchpad row, d-pad
+  /// and face buttons, then the sticks; small buttons in the middle column.
+  Map<String, Offset> _portraitSpots(double w, double h, double top, double unit) {
+    final stick = unit * 2.6, small = unit * 0.7, pad = unit * 3;
+    final free = h - top;
+    // fixed heights of the rows, the rest is spread between them
+    final rows = [unit, unit * 1.2, pad, stick];
+    final gap = math.max(6.0, (free - rows.reduce((a, b) => a + b)) / (rows.length + 1));
+    var y = top + gap;
+    final shoulders = y + rows[0] / 2;
+    y += rows[0] + gap;
+    final second = y + rows[1] / 2;
+    y += rows[1] + gap;
+    final pads = y + rows[2] / 2;
+    y += rows[2] + gap;
+    final sticks = math.min(y + rows[3] / 2, h - 6 - stick / 2);
+    final side = 8 + pad / 2;
+    final stickSide = 8 + stick / 2;
+    return {
+      'l2': Offset(8 + unit * 0.8, shoulders),
+      'l1': Offset(8 + unit * 2.55, shoulders),
+      'r1': Offset(w - 8 - unit * 2.55, shoulders),
+      'r2': Offset(w - 8 - unit * 0.8, shoulders),
+      'share': Offset(8 + small / 2 + 6, second),
+      'touchpad': Offset(w / 2, second),
+      'options': Offset(w - 8 - small / 2 - 6, second),
+      'dpad': Offset(side, pads),
+      'face': Offset(w - side, pads),
+      'hide': Offset(w / 2, pads - small * 0.55),
+      'menu': Offset(w / 2, pads + small * 0.55),
+      'lstick': Offset(stickSide, sticks),
+      'rstick': Offset(w - stickSide, sticks),
+      'l3r3': Offset(w / 2, sticks - small * 0.6),
+      'ps': Offset(w / 2, sticks + unit * 0.55),
+    };
+  }
+
   List<_Element> _elements(double w, double h) {
-    final unit = (h / 7).clamp(38.0, 70.0) * _s.touchScale; // base size of a face button
+    final top = _portraitTop;
+    final unit = top == null
+        ? (h / 7).clamp(38.0, 70.0) * _s.touchScale // base size of a face button
+        : math.min(w / 8.4, (h - top) / 9.2).clamp(32.0, 62.0) * _s.touchScale;
     final stick = unit * 2.6;
     final topY = 12 + unit / 2;
     final small = unit * 0.7;
     // two slots per side: high-outer and low-inner. Preset 0 swaps the d-pad
     // and the left stick (left stick high, like an Xbox controller).
-    final outer = _s.touchPreset == 0;
+    final outer = _s.touchPreset == 0 && top == null;
     final highLeft = Offset(24 + unit * 1.5, h * 0.30 + unit * 1.5);
     final highRight = Offset(w - 24 - unit * 1.5, h * 0.30 + unit * 1.5);
     final lowLeft = Offset(unit * 3.4 + stick / 2, h - 18 - stick / 2);
     final lowRight = Offset(w - unit * 3.4 - stick / 2, h - 18 - stick / 2);
-    return [
+    final p = top == null ? const <String, Offset>{} : _portraitSpots(w, h, top, unit);
+    final padW = top == null ? w * 0.36 : w - 2 * (8 + small + 18);
+    final padH = top == null ? unit * 1.6 : unit * 1.2;
+    final list = [
       _Element(
         'l2',
         Size(unit * 1.6, unit),
@@ -179,11 +229,11 @@ class _TouchControlsState extends State<TouchControls> {
       ),
       _Element(
         'touchpad',
-        Size(w * 0.36, unit * 1.6),
+        Size(padW, padH),
         Offset(w / 2, 12 + unit * 0.8),
         (k) => SizedBox(
-          width: w * 0.36 * k,
-          height: unit * 1.6 * k,
+          width: padW * k,
+          height: padH * k,
           child: _Touchpad(onClick: (d) => _button(PBButtons.touchpad, d)),
         ),
       ),
@@ -308,6 +358,8 @@ class _TouchControlsState extends State<TouchControls> {
           ),
         ),
     ];
+    if (p.isEmpty) return list;
+    return [for (final e in list) _Element(e.id, e.size, p[e.id] ?? e.center, e.build)];
   }
 
   @override
@@ -330,6 +382,12 @@ class _TouchControlsState extends State<TouchControls> {
       child: LayoutBuilder(
         builder: (context, box) {
           final w = box.maxWidth, h = box.maxHeight;
+          // upright phone: the picture is at the top, full width, 16:9
+          // (see LensView), the controls go underneath
+          final screen = MediaQuery.sizeOf(context);
+          _portraitTop = screen.height > screen.width
+              ? safe.top + 12 + screen.width * 9 / 16 - inset.top + 4
+              : null;
           final elements = _elements(w, h);
           // the floating stick's zone sits under every other control
           elements.sort((a, b) => (a.id == 'lstick' ? 0 : 1) - (b.id == 'lstick' ? 0 : 1));
@@ -361,7 +419,7 @@ class _TouchControlsState extends State<TouchControls> {
   }
 
   Widget _place(_Element e, double w, double h, bool editing) {
-    final custom = _s.touchLayout[e.id];
+    final custom = _s.touchLayout[_key(e.id)];
     final k = custom?[2] ?? 1.0;
     final c = custom == null ? e.center : Offset(custom[0] * w, custom[1] * h);
     final size = Size(e.size.width * k, e.size.height * k);
@@ -375,7 +433,7 @@ class _TouchControlsState extends State<TouchControls> {
         onPanUpdate: (d) {
           final n = c + d.delta;
           setState(() {
-            _s.touchLayout[e.id] = [(n.dx / w).clamp(0.0, 1.0), (n.dy / h).clamp(0.0, 1.0), k];
+            _s.touchLayout[_key(e.id)] = [(n.dx / w).clamp(0.0, 1.0), (n.dy / h).clamp(0.0, 1.0), k];
           });
         },
         child: DecoratedBox(
@@ -398,10 +456,10 @@ class _TouchControlsState extends State<TouchControls> {
     final id = _selected;
     if (id == null) return;
     final e = _elements(w, h).firstWhere((e) => e.id == id);
-    final cur = _s.touchLayout[id];
+    final cur = _s.touchLayout[_key(id)];
     final k = ((cur?[2] ?? 1.0) * factor).clamp(0.5, 2.2);
     final c = cur == null ? Offset(e.center.dx / w, e.center.dy / h) : Offset(cur[0], cur[1]);
-    setState(() => _s.touchLayout[id] = [c.dx, c.dy, k]);
+    setState(() => _s.touchLayout[_key(id)] = [c.dx, c.dy, k]);
   }
 
   Widget _editBar(double w) {
