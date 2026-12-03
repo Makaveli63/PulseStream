@@ -187,6 +187,7 @@ struct PlayWidgetView: View {
       .background(Capsule().fill(Color(red: 0.16, green: 0.42, blue: 0.95)))
       .padding(.top, 4)
     }
+    .shadow(color: .black.opacity(0.75), radius: 4, x: 0, y: 1)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     .widgetURL(URL(string: "pulsestream://play"))
     .containerBackground(for: .widget) {
@@ -197,9 +198,16 @@ struct PlayWidgetView: View {
         if let art = entry.art {
           Image(uiImage: art).resizable().scaledToFill()
         }
+        // Dark behind the text (left and bottom) so it stays readable on any art.
         LinearGradient(
-          colors: [.black.opacity(0.05), .black.opacity(0.25), .black.opacity(0.7)],
+          colors: [.black.opacity(0.1), .black.opacity(0.35), .black.opacity(0.8)],
           startPoint: .top, endPoint: .bottom)
+        if !small {
+          LinearGradient(
+            stops: [.init(color: .black.opacity(0.75), location: 0), .init(color: .black.opacity(0.45), location: 0.5),
+                    .init(color: .clear, location: 0.8)],
+            startPoint: .leading, endPoint: .trailing)
+        }
       }
     }
   }
