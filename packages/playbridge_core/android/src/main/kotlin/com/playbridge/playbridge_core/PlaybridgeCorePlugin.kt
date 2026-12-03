@@ -207,8 +207,19 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
         }
     }
 
+    /** Stick moves delivered at once instead of batched with the display
+     *  frame (Android 11+, idea from chiaki-jv): lower controller latency. */
+    private fun unbufferedSticks(act: Activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                act.window.decorView.requestUnbufferedDispatch(android.view.InputDevice.SOURCE_CLASS_JOYSTICK)
+            } catch (_: Exception) {}
+        }
+    }
+
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activity = binding.activity
+        unbufferedSticks(binding.activity)
         activityBinding = binding
         binding.addRequestPermissionsResultListener(this)
     }
@@ -221,6 +232,7 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
         activity = binding.activity
+        unbufferedSticks(binding.activity)
         activityBinding = binding
         binding.addRequestPermissionsResultListener(this)
     }

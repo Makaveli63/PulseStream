@@ -136,6 +136,14 @@ static void codec_create_locked(void)
 	AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, g.params.width);
 	AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, g.params.height);
 	AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_FRAME_RATE, g.params.fps);
+	// Room for a whole key frame in one input buffer (idea from chiaki-jv):
+	// a frame split over several buffers corrupts HEVC on many phones.
+	{
+		int64_t max_in = (int64_t)g.params.width * g.params.height * 3 / 2;
+		if(max_in < 2 * 1024 * 1024)
+			max_in = 2 * 1024 * 1024;
+		AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, (int32_t)max_in);
+	}
 	// Low-latency decoding (Android 11+, ignored elsewhere) and realtime priority.
 	AMediaFormat_setInt32(format, "low-latency", 1);
 	AMediaFormat_setInt32(format, "priority", 0);
@@ -236,24 +244,32 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 		return false; // asks the console for a new key frame once we have a surface
 	}
 	bool ok = true;
-	size_t offset = 0;
-	while(offset < buf_size)
+	ssize_t idx = AMediaCodec_dequeueInputBuffer(g.codec, INPUT_TIMEOUT_US);
+	for(int attempt = 1; idx < 0 && attempt < 3; attempt++)
+		idx = AMediaCodec_dequeueInputBuffer(g.codec, INPUT_TIMEOUT_US);
+	if(idx < 0)
 	{
-		ssize_t idx = AMediaCodec_dequeueInputBuffer(g.codec, INPUT_TIMEOUT_US);
-		if(idx < 0)
-		{
-			CHIAKI_LOGW(&pb_log, "MediaCodec input buffer unavailable, dropping frame");
-			ok = false;
-			break;
-		}
+		CHIAKI_LOGW(&pb_log, "MediaCodec input buffer unavailable, dropping frame");
+		ok = false;
+	}
+	else
+	{
 		size_t cap = 0;
 		uint8_t *in = AMediaCodec_getInputBuffer(g.codec, (size_t)idx, &cap);
-		size_t n = buf_size - offset;
-		if(n > cap)
-			n = cap;
-		memcpy(in, buf + offset, n);
-		offset += n;
-		AMediaCodec_queueInputBuffer(g.codec, (size_t)idx, 0, n, g.timestamp_us, 0);
+		if(!in || buf_size > cap)
+		{
+			// Never split a frame over several input buffers (the decoder
+			// would see broken pieces): hand the buffer back empty and let
+			// chiaki ask the console for a fresh key frame (chiaki-jv fix).
+			CHIAKI_LOGW(&pb_log, "Frame of %zu bytes larger than decoder buffer (%zu), key frame requested", buf_size, cap);
+			AMediaCodec_queueInputBuffer(g.codec, (size_t)idx, 0, 0, g.timestamp_us, 0);
+			ok = false;
+		}
+		else
+		{
+			memcpy(in, buf, buf_size);
+			AMediaCodec_queueInputBuffer(g.codec, (size_t)idx, 0, buf_size, g.timestamp_us, 0);
+		}
 	}
 	g.timestamp_us += 1000000ull / (uint64_t)(g.params.fps > 0 ? g.params.fps : 60);
 	chiaki_mutex_unlock(&g.mutex);
