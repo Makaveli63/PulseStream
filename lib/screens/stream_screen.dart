@@ -698,7 +698,7 @@ class _StreamScreenState extends State<StreamScreen> {
                             const SizedBox(height: 2),
                             Text(
                               _phase == _Phase.streaming
-                                  ? '${state.settings.resolution.label} · ${state.settings.fps} i/s · ${const ['Connexion excellente', 'Connexion moyenne', 'Connexion faible'][_quality]}${_playTime.isEmpty ? '' : ' · en jeu depuis $_playTime'} · ${StatsOverlay.formatData(_dataBytes)} utilisés'
+                                  ? '${state.settings.resolution.label} · ${state.settings.fps} i/s · ${const ['Connexion excellente', 'Connexion moyenne', 'Connexion faible'][_quality]}${_playTime.isEmpty ? '' : ' · en jeu depuis $_playTime'}'
                                   : _status,
                               style: G.caption,
                             ),
@@ -718,7 +718,17 @@ class _StreamScreenState extends State<StreamScreen> {
                       onTap: () => close(core.goHome),
                     ),
                     _QuickAction(icon: Icons.keyboard_rounded, label: 'Texte', onTap: () => close(_openKeyboard)),
-                    _QuickAction(icon: Icons.photo_camera_rounded, label: 'Capture', onTap: () => close(_screenshot)),
+                    _QuickAction(
+                      icon: Icons.insights_rounded,
+                      label: 'Stats',
+                      active: _showStats,
+                      onTap: () => close(() => setState(() => _showStats = !_showStats)),
+                    ),
+                    _QuickAction(
+                      icon: Icons.data_usage_rounded,
+                      label: StatsOverlay.formatData(_dataBytes),
+                      caption: 'Données',
+                    ),
                     _QuickAction(
                       icon: _lensOn ? Icons.map_rounded : Icons.map_outlined,
                       label: 'Carte',
@@ -807,16 +817,11 @@ class _StreamScreenState extends State<StreamScreen> {
                   ),
                 ),
                 GlassRow(
-                  icon: Icons.insights_rounded,
+                  icon: Icons.photo_camera_rounded,
                   iconColor: const Color(0xFF64D2FF),
-                  title: 'Statistiques',
-                  trailing: GlassSwitch(
-                    value: _showStats,
-                    onChanged: (v) {
-                      setState(() => _showStats = v);
-                      setSheet(() {});
-                    },
-                  ),
+                  title: 'Capture d\'écran',
+                  trailing: const Icon(Icons.chevron_right_rounded, color: G.tertiary),
+                  onTap: () => close(_screenshot),
                 ),
                 if (_superResAvailable)
                   Padding(
@@ -974,10 +979,13 @@ class _StreamScreenState extends State<StreamScreen> {
 }
 
 class _QuickAction extends StatelessWidget {
-  const _QuickAction({required this.icon, required this.label, required this.onTap});
+  const _QuickAction({required this.icon, required this.label, this.onTap, this.active = false, this.caption});
   final IconData icon;
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+  final bool active;
+  /// Small grey text under the label (information tiles).
+  final String? caption;
 
   @override
   Widget build(BuildContext context) => Expanded(
@@ -988,7 +996,9 @@ class _QuickAction extends StatelessWidget {
         child: GlassPanel(
           radius: 22,
           shadow: false,
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          tint: active ? G.accent : null,
+          tintStrength: active ? 0.35 : 0.0,
+          padding: EdgeInsets.symmetric(vertical: caption == null ? 16 : 10),
           child: Column(
             children: [
               Icon(icon, color: G.label, size: 26),
@@ -997,7 +1007,11 @@ class _QuickAction extends StatelessWidget {
                 label,
                 style: G.caption.copyWith(color: G.label),
                 textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
+              if (caption != null)
+                Text(caption!, style: G.caption.copyWith(color: G.tertiary, fontSize: 11), maxLines: 1),
             ],
           ),
         ),

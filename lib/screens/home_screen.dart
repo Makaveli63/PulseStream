@@ -253,7 +253,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onTap: () => _push(const RegisterScreen()),
           ),
           children: [
-            const _TipsBanner(),
+            const _DataBanner(),
             const SizedBox(height: 18),
             if (n == 0)
               const _EmptyState()
@@ -390,66 +390,48 @@ class _EmptyState extends StatelessWidget {
   );
 }
 
-/// Rotating tips, like Asobi's banner.
-class _TipsBanner extends StatefulWidget {
-  const _TipsBanner();
+/// Data used this month (estimate), in place of the old tips banner.
+class _DataBanner extends StatelessWidget {
+  const _DataBanner();
 
   @override
-  State<_TipsBanner> createState() => _TipsBannerState();
-}
-
-class _TipsBannerState extends State<_TipsBanner> {
-  static const _tips = [
-    'Pour ouvrir le menu pendant le jeu, appuyez simultanément sur L3 + OPTIONS de votre manette.',
-    'Hors de chez vous, connectez-vous à PlayStation Network : la connexion passe automatiquement par Internet.',
-    'Touchez l\'icône de réglages d\'une console pour changer la résolution, le débit ou la super résolution.',
-    'Une manette Bluetooth masque automatiquement la manette tactile.',
-    'Sur PC, Échap ouvre le menu et F11 passe en plein écran.',
-  ];
-  int _i = 0;
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 9), (_) => setState(() => _i = (_i + 1) % _tips.length));
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => GlassPanel(
-    radius: 22,
-    shadow: false,
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-    child: Row(
-      children: [
-        const Icon(Icons.lightbulb_rounded, color: Color(0xFFFFD60A), size: 22),
-        const SizedBox(width: 12),
-        Expanded(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 500),
-            // fade out, then in: the two tips never overlap (slow tablets)
-            switchInCurve: const Interval(0.5, 1, curve: Curves.easeOut),
-            switchOutCurve: const Interval(0.5, 1, curve: Curves.easeIn),
-            layoutBuilder: (current, previous) => Stack(
-              alignment: Alignment.centerLeft,
-              children: [...previous, ?current],
-            ),
-            child: Text(
-              _tips[_i],
-              key: ValueKey(_i),
-              style: G.callout.copyWith(color: G.label),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+  Widget build(BuildContext context) {
+    final state = AppState.instance;
+    final u = state.dataUsageThisMonth;
+    final limitGb = state.settings.dataLimitGb;
+    final total = u.mobile + u.other;
+    final pct = limitGb > 0 ? (u.mobile / (limitGb * 1e9) * 100).round() : null;
+    final warn = pct != null && pct >= 80;
+    return GlassPanel(
+      radius: 22,
+      shadow: false,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Row(
+        children: [
+          Icon(Icons.data_usage_rounded, color: warn ? G.orange : G.green, size: 24),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Données ce mois-ci · ${StatsOverlay.formatData(total)}',
+                  style: G.callout.copyWith(color: G.label, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${StatsOverlay.formatData(u.mobile)} en données mobiles'
+                  '${pct != null ? ' · $pct % de la limite ($limitGb Go)' : ''}'
+                  ' · ${StatsOverlay.formatData(u.other)} en wifi',
+                  style: G.caption.copyWith(color: warn ? G.orange : G.secondary, fontWeight: FontWeight.w400),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
