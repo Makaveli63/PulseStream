@@ -4,7 +4,7 @@
 
 Jouez à votre **PS5 / PS4** à la manette, sur **PC (Windows, Linux)** et **Android** (téléphones, tablettes, Android TV, consoles portables Android), à la maison comme à l'extérieur.
 
-**⬇️ Télécharger la dernière version : [page Releases](https://github.com/Makaveli63/PulseStream/releases/tag/latest)** (APK Android, Windows, Linux).
+**⬇️ Télécharger la dernière version : [page Releases](https://github.com/Makaveli63/PulseStream/releases/latest)** (APK Android, Windows, iPhone).
 
 Inspiré de PS Remote Play, Chiaki / chiaki-ng, PXPlay et Asobi : une seule application Flutter, un moteur natif en C, et le protocole Remote Play de **libchiaki** (projet [chiaki-ng](https://github.com/streetpea/chiaki-ng)).
 

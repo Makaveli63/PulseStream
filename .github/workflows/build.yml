@@ -218,17 +218,24 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Replace the "latest" pre-release
+      # A new tag per build: with immutable releases a deleted tag name can't
+      # be reused. Stable links: /releases/latest/download/<file>.
+      - name: Publish the build as the latest release
         if: github.ref == 'refs/heads/main'
         run: |
-          gh release delete latest --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes || true
-          gh release create latest dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --title "PulseStream – dernière version" \
+          tag="build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --latest --title "PulseStream – dernière version" \
             --notes "Version compilée automatiquement depuis le commit $GITHUB_SHA.
 
           - **Android** : PulseStream.apk (autorisez l'installation d'applications inconnues)
           - **Windows** : PulseStream-windows-x64.zip (décompressez puis lancez PulseStream.exe)
           - **iPhone / iPad** : PulseStream.ipa (non signée : installez-la avec AltStore ou Sideloadly)"
+          # keep only the 3 most recent automatic builds
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' \
+            | grep '^build-' | tail -n +4 | while read -r old; do
+              gh release delete "$old" --repo "$GITHUB_REPOSITORY" --yes || true
+            done
 
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
