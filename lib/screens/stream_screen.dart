@@ -13,6 +13,7 @@ import '../input/keyboard_input.dart';
 import '../models/console.dart';
 import '../models/settings.dart';
 import '../services/app_state.dart';
+import '../services/cloud.dart';
 import '../util/bytes.dart';
 import '../ui/glass.dart';
 import '../widgets/game_backdrop.dart';
@@ -24,7 +25,12 @@ import '../widgets/touch_controls.dart';
 enum _Phase { waking, connecting, streaming, ended }
 
 class StreamScreen extends StatefulWidget {
-  const StreamScreen({super.key, this.console, this.psnDevice}) : assert(console != null || psnDevice != null);
+  const StreamScreen({super.key, this.console, this.psnDevice, this.cloudGame})
+      : assert(console != null || psnDevice != null || cloudGame != null);
+
+  /// PS Cloud game (PlayStation Plus Premium), streamed from Sony's servers.
+  final CloudGame? cloudGame;
+  bool get cloud => cloudGame != null;
 
   /// Paired console (local network, or Internet when it has a PSN id).
   final RegisteredConsole? console;
@@ -32,8 +38,8 @@ class StreamScreen extends StatefulWidget {
   /// Console from the PSN account that is not paired yet (Internet only).
   final PsnDevice? psnDevice;
 
-  String get name => console?.nickname ?? psnDevice!.name;
-  bool get ps5 => console?.ps5 ?? psnDevice!.ps5;
+  String get name => cloudGame?.name ?? console?.nickname ?? psnDevice!.name;
+  bool get ps5 => cloudGame != null ? cloudGame!.platform != 'ps3' && cloudGame!.platform != 'ps4' : (console?.ps5 ?? psnDevice!.ps5);
 
   @override
   State<StreamScreen> createState() => _StreamScreenState();
@@ -322,7 +328,53 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     );
   }
 
+  /// PS Cloud: Sony allocates a server for the game, then streams it.
+  Future<void> _startCloud() async {
+    final g = widget.cloudGame!;
+    final cat = CloudCatalog.instance;
+    final npsso = state.psnNpsso;
+    setState(() {
+      _error = null;
+      _phase = _Phase.connecting;
+      _status = 'Réservation d\'un serveur PlayStation…';
+      _stepTo(0.05, 0.3);
+    });
+    if (npsso == null) {
+      _fail('Reconnectez-vous à PlayStation Network pour jouer dans le cloud.');
+      return;
+    }
+    final s = state.settings;
+    final h = s.cloudResolution;
+    final w = h >= 2160 ? 3840 : (h >= 1440 ? 2560 : (h >= 1080 ? 1920 : 1280));
+    try {
+      _textureId = await core.createVideoTexture(w, h, gpu: s.gpuRender);
+      if (!mounted) return;
+      _sub?.cancel();
+      _sub = core.sessionEvents.listen(_onEvent);
+      core.startCloud(
+        serviceType: g.streamServiceType,
+        gameIdentifier: g.streamIdentifier,
+        gameName: g.name,
+        npsso: npsso,
+        storeCountry: cat.storeCountry,
+        storeLang: cat.storeLang,
+        ownedEntitlementId: g.owned ? g.entitlementId : '',
+        ownedPlatform: g.owned ? g.platform : '',
+        language: cat.language,
+        catalogIsForeign: cat.foreign,
+        resolution: h,
+        bitrateKbps: s.cloudBitrateKbps,
+        hardwareDecode: s.hardwareDecode,
+        audioBufferMs: s.audioBufferMs < 80 ? 80 : s.audioBufferMs,
+      );
+      _sessionRunning = true;
+    } catch (e) {
+      _fail('Impossible de démarrer PS Cloud : $e');
+    }
+  }
+
   Future<void> _start() async {
+    if (widget.cloud) return _startCloud();
     setState(() {
       _error = null;
       _phase = _Phase.connecting;
@@ -559,7 +611,9 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
         _statsTimer?.cancel();
         core.stopSession();
         _sessionRunning = false;
-        if (e.get<bool>('error') ?? true) {
+        if (widget.cloud && (e.get<bool>('error') ?? true)) {
+          _fail(_cloudMessage(e.get<String>('reason_str') ?? 'Session terminée'));
+        } else if (e.get<bool>('error') ?? true) {
           // Sony refuses the push websocket (HTTP 403) when the access token
           // is no longer accepted: renew it and try once more.
           if (_viaPsn && (e.get<String>('reason_str') ?? '').contains('PSN Connection Failed')) {
@@ -607,6 +661,11 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
           c.nickname = name;
           state.saveConsoles();
         }
+      case 'cloud_progress':
+        setState(() {
+          _status = _cloudStep(e.get<String>('text') ?? '');
+          _stepTo(math.min(_ceiling, 0.9), math.min(_ceiling + 0.12, 0.97));
+        });
       case 'psn_progress':
         setState(() {
           final step = e.get<String>('step');
@@ -634,6 +693,31 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
         // Automatic pairing done by the console during a PSN session.
         state.saveAutoRegistration(e.json, duidHex: _duidHex, fallbackName: widget.name);
     }
+  }
+
+  /// Pylux reports its steps in English: the usual ones in French.
+  static String _cloudStep(String t) {
+    final l = t.toLowerCase();
+    if (l.contains('queue') || l.contains('waiting')) return 'File d\'attente PlayStation : $t';
+    if (l.contains('authori') || l.contains('sign')) return 'Vérification du compte PlayStation Plus…';
+    if (l.contains('datacenter') || l.contains('ping')) return 'Choix du centre de données le plus proche…';
+    if (l.contains('alloc')) return 'Réservation d\'un serveur PlayStation…';
+    if (l.contains('launch') || l.contains('start')) return 'Lancement du jeu…';
+    return t.isEmpty ? 'Préparation…' : t;
+  }
+
+  static String _cloudMessage(String reason) {
+    final l = reason.toLowerCase();
+    if (l.contains('authoriz') || l.contains('npsso') || l.contains('expired')) {
+      return 'Session PlayStation expirée : reconnectez-vous à PSN dans les Réglages.';
+    }
+    if (l.contains('premium') || l.contains('subscription') || l.contains('entitle') || l.contains('not owned')) {
+      return 'Ce jeu demande un abonnement PlayStation Plus Premium actif (ou l\'achat du jeu).';
+    }
+    if (l.contains('capacity') || l.contains('no server') || l.contains('busy')) {
+      return 'Les serveurs PlayStation sont pleins pour le moment. Réessayez dans quelques minutes.';
+    }
+    return 'PS Cloud : $reason';
   }
 
   String _quitMessage(String reason, String? remote) {
@@ -773,7 +857,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
   int _downgrades = 0;
 
   void _checkAutoQuality() {
-    if (!state.settings.autoQuality || _phase != _Phase.streaming) return;
+    if (widget.cloud || !state.settings.autoQuality || _phase != _Phase.streaming) return;
     _poorSeconds = _quality == 2 ? _poorSeconds + 1 : math.max(0, _poorSeconds - 2);
     final cur = _currentRes;
     if (_poorSeconds < 8 || cur == null || cur.index == 0 || _downgrades >= 2) return;
@@ -934,11 +1018,12 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                         _applyDualScreen(true);
                       }),
                     ),
-                    _QuickAction(
-                      icon: Icons.bedtime_rounded,
-                      label: 'Mode repos',
-                      onTap: () => close(core.sleepConsole),
-                    ),
+                    if (!widget.cloud)
+                      _QuickAction(
+                        icon: Icons.bedtime_rounded,
+                        label: 'Mode repos',
+                        onTap: () => close(core.sleepConsole),
+                      ),
                     if (!state.isMobile)
                       _QuickAction(
                         icon: _fullscreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
@@ -1048,7 +1133,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                       Navigator.pop(ctx);
                       // option (idea from akira): the console goes to rest
                       // mode when the game is left from here
-                      if (state.settings.sleepOnExit && _sessionRunning) {
+                      if (state.settings.sleepOnExit && _sessionRunning && !widget.cloud) {
                         core.sleepConsole();
                         state.logs.add(LogLine(3, 'Console mise en mode repos en quittant'));
                         await Future.delayed(const Duration(milliseconds: 700));
@@ -1074,11 +1159,13 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
         status: _status,
         progress: _progress,
         ceiling: _ceiling,
-        logo: (widget.console?.lastGame ?? state.heroGame)?.logoUrl,
+        logo: widget.cloud ? null : (widget.console?.lastGame ?? state.heroGame)?.logoUrl,
         waking: _phase == _Phase.waking,
         name: widget.name,
         ps5: widget.ps5,
-        art: widget.console?.lastGame?.bestImage ?? state.heroGame?.bestImage,
+        art: widget.cloud
+            ? (widget.cloudGame!.landscapeUrl.isNotEmpty ? widget.cloudGame!.landscapeUrl : widget.cloudGame!.imageUrl)
+            : widget.console?.lastGame?.bestImage ?? state.heroGame?.bestImage,
       ),
     if (_phase == _Phase.ended)
       _Ended(message: _error ?? 'Session terminée', onRetry: _start, onBack: () => Navigator.of(context).pop()),

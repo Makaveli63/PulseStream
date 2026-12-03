@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// PS Cloud (PlayStation Plus Premium): catalog of the games that can be
+// streamed from Sony's servers, loaded by libpscloud (Pylux's chiaki).
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:playbridge_core/playbridge_core.dart';
+
+import 'app_state.dart';
+
+class CloudGame {
+  CloudGame(this.json);
+
+  final Map<String, dynamic> json;
+
+  String _s(String k) => json[k] as String? ?? '';
+  String get productId => _s('productId');
+  String get name => _s('name');
+  String get imageUrl => _s('imageUrl');
+  String get landscapeUrl => _s('landscapeImageUrl');
+  String get category => _s('category'); // owned | streamable | purchaseable
+  String get platform => _s('platform'); // ps3 | ps4 | ps5
+  bool get owned => json['isOwned'] == true;
+  bool get plus => json['plusCatalog'] == true;
+  String get streamServiceType => _s('streamServiceType').isEmpty ? _s('serviceType') : _s('streamServiceType');
+  String get streamIdentifier => _s('streamIdentifier').isEmpty ? productId : _s('streamIdentifier');
+  String get entitlementId => _s('entitlementId');
+  bool get playable => category != 'purchaseable';
+  String get platformLabel => platform.toUpperCase();
+}
+
+enum CloudFilter { all, ps5, ps4, ps3, owned }
+
+class CloudCatalog extends ChangeNotifier {
+  CloudCatalog._();
+  static final CloudCatalog instance = CloudCatalog._();
+
+  final _state = AppState.instance;
+  PulseStreamCore get _core => _state.core;
+
+  List<CloudGame> games = const [];
+  bool loading = false;
+  String? error;
+  String? warning;
+  String settledLocale = '';
+  String storeLang = '';
+  String region = '';
+  bool foreign = false;
+  DateTime? loadedAt;
+  StreamSubscription<Map<String, dynamic>>? _sub;
+
+  bool get available => _state.initError == null && _core.isReady && _core.cloudAvailable;
+  bool get signedIn => _state.psnNpsso != null;
+
+  String get _cacheDir {
+    final d = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}pscloud-cache');
+    try {
+      d.createSync(recursive: true);
+    } catch (_) {}
+    return d.path;
+  }
+
+  String get _locale {
+    final l = Platform.localeName.replaceAll('_', '-').split('.').first;
+    return l.contains('-') ? l : 'fr-FR';
+  }
+
+  /// Loads the catalog (from the library's cache when fresh).
+  void load({bool force = false}) {
+    if (!available || loading) return;
+    final npsso = _state.psnNpsso;
+    if (npsso == null) {
+      error = null;
+      notifyListeners();
+      return;
+    }
+    if (!force && games.isNotEmpty && loadedAt != null && DateTime.now().difference(loadedAt!).inHours < 6) return;
+    _sub ??= _core.cloudEvents.listen(_onEvent);
+    loading = true;
+    error = null;
+    notifyListeners();
+    if (!_core.fetchCloudCatalog(npsso: npsso, locale: _locale, cacheDir: _cacheDir, force: force)) {
+      loading = false;
+      error = 'Le catalogue n\'a pas pu être chargé.';
+      notifyListeners();
+    }
+  }
+
+  void _onEvent(Map<String, dynamic> e) {
+    switch (e['type']) {
+      case 'catalog':
+        final data = e['data'] as Map<String, dynamic>? ?? const {};
+        games = [
+          for (final g in data['games'] as List? ?? const [])
+            if (g is Map<String, dynamic>) CloudGame(g),
+        ];
+        final w = data['warning'] as String? ?? '';
+        warning = w.isEmpty ? null : w;
+        settledLocale = data['settledLocale'] as String? ?? '';
+        storeLang = data['resolvedStoreLang'] as String? ?? '';
+        region = data['fallbackRegion'] as String? ?? '';
+        foreign = data['nativeMode'] == false && region.isNotEmpty;
+        loadedAt = DateTime.now();
+        loading = false;
+        notifyListeners();
+      case 'catalog_error':
+        loading = false;
+        error = e['error'] as String? ?? 'Erreur inconnue';
+        notifyListeners();
+    }
+  }
+
+  List<CloudGame> filtered(CloudFilter f, String query) {
+    final q = query.trim().toLowerCase();
+    return games.where((g) {
+      if (q.isNotEmpty && !g.name.toLowerCase().contains(q)) return false;
+      return switch (f) {
+        CloudFilter.all => g.playable,
+        CloudFilter.ps5 => g.playable && g.platform == 'ps5',
+        CloudFilter.ps4 => g.playable && g.platform == 'ps4',
+        CloudFilter.ps3 => g.playable && g.platform == 'ps3',
+        CloudFilter.owned => g.owned,
+      };
+    }).toList();
+  }
+
+  /// Store country for the stream allocation ("fr-FR" -> "FR").
+  String get storeCountry {
+    final l = settledLocale.isNotEmpty ? settledLocale : _locale;
+    final parts = l.split('-');
+    return parts.length > 1 ? parts[1].toUpperCase() : 'US';
+  }
+
+  String get language => settledLocale.isNotEmpty ? settledLocale : _locale;
+}

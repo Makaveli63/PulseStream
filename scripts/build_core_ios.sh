@@ -23,7 +23,7 @@ cmake -S packages/playbridge_core/src -B "$BUILD" -G Ninja \
   -DBUILD_SHARED_LIBS=OFF \
   -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 
-cmake --build "$BUILD" --target playbridge_core -j "$(sysctl -n hw.ncpu)"
+cmake --build "$BUILD" --target playbridge_core pscloud -j "$(sysctl -n hw.ncpu)"
 
 # One static library with everything (core, libchiaki and its dependencies)
 LIBS=$(find "$BUILD" -name "*.a" -not -path "*/CMakeFiles/*" -not -path "*/OpenSSL-ExternalProject-prefix/*" | sort)

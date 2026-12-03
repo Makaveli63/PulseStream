@@ -35,6 +35,7 @@ class AppState extends ChangeNotifier {
   static const _kSettings = 'settings_v1';
   static const _kPsn = 'psn_v1';
   static const _kPsnApp = 'psn_app_v1';
+  static const _kPsnNpsso = 'psn_npsso_v1';
   static const _kPsnDuid = 'psn_duid_v1';
   static const _kData = 'data_usage_v1';
   static const _kRecent = 'recent_games_v1';
@@ -521,9 +522,17 @@ class AppState extends ChangeNotifier {
   /// Called with the NPSSO cookie right after signing in.
   Future<void> psnAttachNpsso(String npsso) async {
     try {
+      await _prefs.setString(_kPsnNpsso, npsso); // PS Cloud signs in with it
       await _saveApp(await PsnAuth.appTokensFromNpsso(npsso));
       await _refreshAccountGame();
     } catch (_) {}
+  }
+
+  /// NPSSO cookie of the PSN session (PS Cloud), null for accounts signed
+  /// in before it was kept.
+  String? get psnNpsso {
+    final v = _prefs.getString(_kPsnNpsso);
+    return v == null || v.isEmpty ? null : v;
   }
 
   Future<void> _saveApp(PsnTokens t) async {
@@ -558,6 +567,7 @@ class AppState extends ChangeNotifier {
   Future<void> psnSignOut() async {
     psnAppTokens = null;
     await _prefs.remove(_kPsnApp);
+    await _prefs.remove(_kPsnNpsso);
     psnTokens = null;
     psnDevices = [];
     settings.psnOnlineId = null;

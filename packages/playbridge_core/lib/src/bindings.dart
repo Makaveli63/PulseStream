@@ -237,3 +237,70 @@ class PBBindings {
   late final void Function(int) audioSetMuted;
   late final int Function(int) micSetEnabled;
 }
+
+/// PSCStartConfig (pb_cloud.c).
+final class PSCStartConfigStruct extends Struct {
+  external Pointer<Utf8> serviceType;
+  external Pointer<Utf8> gameIdentifier;
+  external Pointer<Utf8> gameName;
+  external Pointer<Utf8> npsso;
+  external Pointer<Utf8> storeCountry;
+  external Pointer<Utf8> storeLang;
+  external Pointer<Utf8> ownedEntitlementId;
+  external Pointer<Utf8> ownedPlatform;
+  external Pointer<Utf8> forcedDatacenter;
+  external Pointer<Utf8> gameLanguage;
+  @Int32()
+  external int catalogIsForeign;
+  @Int32()
+  external int resolution;
+  @Int32()
+  external int bitrateKbps;
+  @Int32()
+  external int hwDecode;
+  @Int32()
+  external int audioBufferMs;
+}
+
+/// libpscloud: PS Cloud (Android, Windows, iPhone). Null when missing.
+class PSCBindings {
+  PSCBindings._(DynamicLibrary lib, DynamicLibrary core) {
+    final bridge = core.lookupFunction<Pointer<Void> Function(), Pointer<Void> Function()>('pb_cloud_bridge');
+    final init = lib.lookupFunction<Int32 Function(Pointer<Void>, Uint32), int Function(Pointer<Void>, int)>('psc_init');
+    initOk = init(bridge(), 0x07) == 0;
+    catalogFetch = lib.lookupFunction<Int32 Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>, Int32),
+        int Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>, int)>('psc_catalog_fetch');
+    catalogInvalidate =
+        lib.lookupFunction<Void Function(Pointer<Utf8>), void Function(Pointer<Utf8>)>('psc_catalog_invalidate');
+    start = lib.lookupFunction<Int32 Function(Pointer<PSCStartConfigStruct>), int Function(Pointer<PSCStartConfigStruct>)>(
+        'psc_start');
+    stop = lib.lookupFunction<Void Function(), void Function()>('psc_stop');
+    goHome = lib.lookupFunction<Void Function(), void Function()>('psc_go_home');
+  }
+
+  static PSCBindings? open() {
+    try {
+      final DynamicLibrary lib;
+      if (Platform.isWindows) {
+        lib = DynamicLibrary.open('pscloud.dll');
+      } else if (Platform.isAndroid) {
+        lib = DynamicLibrary.open('libpscloud.so');
+      } else if (Platform.isIOS) {
+        lib = DynamicLibrary.process(); // linked statically, like the core
+      } else {
+        return null;
+      }
+      final b = PSCBindings._(lib, _open());
+      return b.initOk ? b : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  late final bool initOk;
+  late final int Function(Pointer<Utf8>, Pointer<Utf8>, Pointer<Utf8>, int) catalogFetch;
+  late final void Function(Pointer<Utf8>) catalogInvalidate;
+  late final int Function(Pointer<PSCStartConfigStruct>) start;
+  late final void Function() stop;
+  late final void Function() goHome;
+}

@@ -156,12 +156,94 @@ endif()
 set(PROJECT_SOURCE_DIR "${PB_SAVED_PROJECT_SOURCE_DIR}")
 
 #############################################################################
+# PS Cloud: libpscloud, Pylux's fork of chiaki (third_party/pylux-lib) built
+# as its own shared library so that its symbols never meet our chiaki-ng.
+# It reaches the decoders and controllers through pb_cloud_bridge.h.
+#############################################################################
+
+if(ANDROID OR WIN32 OR IOS)
+	set(PB_DEFAULT_CLOUD ON)
+else()
+	set(PB_DEFAULT_CLOUD OFF)
+endif()
+option(PB_ENABLE_CLOUD "Build libpscloud (PS Plus Premium cloud streaming)" ${PB_DEFAULT_CLOUD})
+
+if(PB_ENABLE_CLOUD)
+	set(PSC_DIR "${PB_SRC_DIR}/third_party/pylux-lib")
+	file(GLOB PSC_SOURCES "${PSC_DIR}/src/*.c" "${PSC_DIR}/src/remote/*.c")
+	list(FILTER PSC_SOURCES EXCLUDE REGEX "/(ffmpegdecoder|pidecoder|ios_bridge_helpers)\\.c$")
+	# takion.proto is the same in both chiakis: reuse the nanopb files
+	# generated for chiaki-ng.
+	set(PSC_PROTO_DIR "${CMAKE_CURRENT_BINARY_DIR}/chiaki-lib/protobuf")
+	set(PSC_PROTO_SOURCES "${PSC_PROTO_DIR}/takion.pb.c")
+	set_source_files_properties(${PSC_PROTO_SOURCES} "${PSC_PROTO_DIR}/takion.pb.h" PROPERTIES GENERATED TRUE)
+	if(IOS)
+		# static like the core; merged into libpbcore.a by build_core_ios.sh
+		add_library(pscloud STATIC ${PSC_SOURCES} ${PSC_PROTO_SOURCES} "${PB_SRC_DIR}/pb_cloud.c")
+	else()
+		add_library(pscloud SHARED ${PSC_SOURCES} ${PSC_PROTO_SOURCES} "${PB_SRC_DIR}/pb_cloud.c")
+	endif()
+	# psc_ prefix on all of Pylux's symbols: no clash with chiaki-ng when
+	# both end up in the same binary (iOS)
+	if(MSVC)
+		target_compile_options(pscloud PRIVATE "/FI${PSC_DIR}/pscloud_rename.h")
+	else()
+		target_compile_options(pscloud PRIVATE -include "${PSC_DIR}/pscloud_rename.h")
+	endif()
+	if(IOS)
+		target_link_libraries(pscloud PRIVATE "-framework Security" "-framework Foundation")
+	endif()
+	add_dependencies(pscloud chiaki-pb)
+	set(CHIAKI_LIB_ENABLE_PI_DECODER OFF)
+	configure_file("${PSC_DIR}/config.h.in" "${CMAKE_CURRENT_BINARY_DIR}/pscloud-include/chiaki/config.h")
+	target_include_directories(pscloud BEFORE PRIVATE
+		"${CMAKE_CURRENT_BINARY_DIR}/pscloud-include"
+		"${PSC_DIR}/include"
+		"${PSC_DIR}/src"
+		"${PSC_PROTO_DIR}"
+		"${PB_SRC_DIR}")
+	# Same third-party include paths as chiaki-ng's lib, minus its own headers
+	get_target_property(PSC_CHIAKI_INCLUDES chiaki-lib INCLUDE_DIRECTORIES)
+	list(FILTER PSC_CHIAKI_INCLUDES EXCLUDE REGEX "chiaki-ng/lib/include$|chiaki-lib/include$")
+	target_include_directories(pscloud PRIVATE ${PSC_CHIAKI_INCLUDES})
+	find_package(Threads REQUIRED)
+	get_target_property(PSC_CHIAKI_LINKS chiaki-lib LINK_LIBRARIES)
+	# pkg-config targets made inside chiaki-ng's directory are not visible here
+	foreach(PSC_LINK ${PSC_CHIAKI_LINKS})
+		if(PSC_LINK MATCHES "^PkgConfig::(.+)$" AND NOT TARGET ${PSC_LINK})
+			set(PSC_PKG_PREFIX "${CMAKE_MATCH_1}")
+			string(TOLOWER "${PSC_PKG_PREFIX}" PSC_PKG_MODULE)
+			find_package(PkgConfig REQUIRED)
+			pkg_search_module(${PSC_PKG_PREFIX} REQUIRED ${PSC_PKG_MODULE} IMPORTED_TARGET)
+		endif()
+		if(PSC_LINK MATCHES "^OpenSSL::" AND NOT TARGET ${PSC_LINK})
+			find_package(OpenSSL REQUIRED)
+		endif()
+	endforeach()
+	target_link_libraries(pscloud PRIVATE ${PSC_CHIAKI_LINKS} ${PB_OPUS_TARGET})
+	set_target_properties(pscloud PROPERTIES C_VISIBILITY_PRESET hidden OUTPUT_NAME pscloud)
+	if(MSVC)
+		target_compile_definitions(pscloud PRIVATE _CRT_SECURE_NO_WARNINGS)
+	endif()
+	if(ANDROID)
+		find_library(PSC_LIB_LOG log)
+		target_link_libraries(pscloud PRIVATE ${PSC_LIB_LOG})
+		target_link_options(pscloud PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-Bsymbolic" "-Wl,--exclude-libs,ALL")
+	endif()
+	install(TARGETS pscloud
+		RUNTIME DESTINATION bin
+		LIBRARY DESTINATION lib
+		ARCHIVE DESTINATION lib)
+endif()
+
+#############################################################################
 # PulseStream core
 #############################################################################
 
 set(PB_SOURCES
 	"${PB_SRC_DIR}/pb_core.h"
 	"${PB_SRC_DIR}/pb_internal.h"
+	"${PB_SRC_DIR}/pb_cloud_bridge.h"
 	"${PB_SRC_DIR}/pb_core.c"
 	"${PB_SRC_DIR}/pb_audio.c")
 

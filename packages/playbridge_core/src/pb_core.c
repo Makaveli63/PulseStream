@@ -3,6 +3,7 @@
 // PulseStream core: event bus, discovery, registration, session & input.
 
 #include "pb_internal.h"
+#include "pb_cloud_bridge.h"
 
 #include <chiaki/controller.h>
 #include <chiaki/discovery.h>
@@ -566,6 +567,12 @@ static ChiakiSession g_session;
 static bool g_session_active = false;
 static volatile bool g_session_connected = false;
 
+/* PS Cloud (libpscloud, see pb_cloud_bridge.h) */
+static void (*volatile g_cloud_push)(const void *controller_state) = NULL;
+static void (*volatile g_cloud_idr)(void) = NULL;
+static volatile bool g_cloud_active = false;
+static volatile uint64_t g_cloud_rtt_us = 0;
+
 static void input_init_once(void)
 {
 	if(g_input_mutex_init)
@@ -671,6 +678,8 @@ static void input_push_locked(void)
 
 	if(g_session_active && g_session_connected)
 		chiaki_session_set_controller_state(&g_session, &merged);
+	else if(g_cloud_push)
+		g_cloud_push(&merged);
 }
 
 PB_API void pb_input_set_state(int32_t source, uint32_t buttons, uint8_t l2, uint8_t r2,
@@ -969,11 +978,15 @@ void pb_request_idr(void)
 {
 	static uint64_t last_ms = 0;
 	uint64_t now = chiaki_time_now_monotonic_ms();
-	if(!g_session_connected || now - last_ms < 500)
+	void (*cloud_idr)(void) = g_cloud_idr;
+	if((!g_session_connected && !cloud_idr) || now - last_ms < 500)
 		return;
 	last_ms = now;
 	CHIAKI_LOGI(&pb_log, "Requesting a key frame");
-	chiaki_session_request_idr(&g_session);
+	if(g_session_connected)
+		chiaki_session_request_idr(&g_session);
+	else
+		cloud_idr();
 }
 
 static void haptics_frame_cb(uint8_t *buf, size_t buf_size, void *user)
@@ -1542,9 +1555,9 @@ PB_API void pb_session_get_stats(PBStats *out)
 	if(!out)
 		return;
 	memset(out, 0, sizeof(*out));
-	if(!g_session_active)
+	if(!g_session_active && !g_cloud_active)
 		return;
-	out->running = g_session_connected ? 1 : 0;
+	out->running = (g_session_connected || g_cloud_push) ? 1 : 0;
 	pb_video_get_size(&out->width, &out->height);
 
 	chiaki_mutex_lock(&g_stats_mutex);
@@ -1564,8 +1577,156 @@ PB_API void pb_session_get_stats(PBStats *out)
 	out->frames_lost = g_stats.frames_lost;
 	chiaki_mutex_unlock(&g_stats_mutex);
 
-	out->rtt_ms = (double)g_session.rtt_us / 1000.0;
+	out->rtt_ms = (double)(g_session_active ? g_session.rtt_us : g_cloud_rtt_us) / 1000.0;
 	out->audio_latency_ms = pb_audio_latency_ms();
+}
+
+/* ---- PS Cloud bridge (libpscloud) ---- */
+
+static void cloud_emit(int32_t type, const char *json)
+{
+	if(json)
+		pb_emit((PBEventType)type, strdup(json));
+}
+
+static void cloud_log(int32_t level, const char *msg)
+{
+	chiaki_log(&pb_log, (ChiakiLogLevel)level, "[cloud] %s", msg ? msg : "");
+}
+
+static int32_t cloud_av_start(int32_t codec, int32_t width, int32_t height, int32_t fps,
+		int32_t hw_decode, int32_t audio_buffer_ms)
+{
+	static bool stats_mutex_init = false;
+	if(!stats_mutex_init)
+	{
+		chiaki_mutex_init(&g_stats_mutex, false);
+		stats_mutex_init = true;
+	}
+	input_init_once();
+	chiaki_mutex_lock(&g_api_mutex);
+	session_teardown_locked(); // never two streams at once
+	PBVideoParams vp;
+	vp.codec = codec == 1 ? CHIAKI_CODEC_H265 : CHIAKI_CODEC_H264;
+	vp.width = width;
+	vp.height = height;
+	vp.fps = fps;
+	vp.hw_decode = hw_decode != 0;
+	ChiakiErrorCode err = pb_video_start(&vp);
+	if(err == CHIAKI_ERR_SUCCESS)
+	{
+		if(pb_audio_start(audio_buffer_ms > 0 ? audio_buffer_ms : 60) != CHIAKI_ERR_SUCCESS)
+			CHIAKI_LOGW(&pb_log, "Audio output unavailable, continuing without sound");
+		g_haptic_l = g_haptic_r = 0;
+		g_haptic_last_ms = 0;
+		g_cloud_rtt_us = 0;
+		g_cloud_active = true;
+		stats_reset();
+		pb_stream_activity(true);
+	}
+	else
+		CHIAKI_LOGE(&pb_log, "Video decoder init failed: %s", chiaki_error_string(err));
+	chiaki_mutex_unlock(&g_api_mutex);
+	return (int32_t)err;
+}
+
+static void cloud_av_stop(void)
+{
+	chiaki_mutex_lock(&g_api_mutex);
+	if(g_cloud_active)
+	{
+		g_cloud_active = false;
+		pb_stream_activity(false);
+		pb_video_stop();
+		pb_audio_stop();
+	}
+	chiaki_mutex_unlock(&g_api_mutex);
+}
+
+static void cloud_audio_sink(void *sink)
+{
+	pb_audio_get_sink((ChiakiAudioSink *)sink);
+}
+
+static void cloud_haptics_sink(void *sink)
+{
+	ChiakiAudioSink *s = sink;
+	memset(s, 0, sizeof(*s));
+	s->frame_cb = haptics_frame_cb;
+}
+
+static void cloud_attach(void (*push)(const void *), void (*idr)(void))
+{
+	input_init_once();
+	chiaki_mutex_lock(&g_input_mutex);
+	g_cloud_idr = idr;
+	g_cloud_push = push;
+	input_push_locked(); // the server starts from our current state
+	chiaki_mutex_unlock(&g_input_mutex);
+}
+
+static void cloud_detach(void)
+{
+	input_init_once();
+	chiaki_mutex_lock(&g_input_mutex);
+	g_cloud_push = NULL;
+	g_cloud_idr = NULL;
+	chiaki_mutex_unlock(&g_input_mutex);
+	static const uint8_t off[10] = { 0 };
+	pb_gamepad_trigger_effects(0x05, off, 0x05, off);
+	pb_gamepad_rumble(0, 0);
+}
+
+static void cloud_rumble(uint8_t left, uint8_t right)
+{
+	if(!g_rumble_enabled)
+		return;
+	pb_gamepad_rumble(left, right);
+	pb_emit_session("{\"type\":\"rumble\",\"left\":%d,\"right\":%d}", left, right);
+}
+
+static void cloud_triggers(uint8_t type_left, const uint8_t *left, uint8_t type_right, const uint8_t *right)
+{
+	if(!g_triggers_enabled)
+		return;
+	pb_gamepad_trigger_effects(type_left, left, type_right, right);
+	PBJson j;
+	pbj_init(&j);
+	pbj_begin_obj(&j);
+	pbj_str(&j, "type", "triggers");
+	pbj_int(&j, "type_left", type_left);
+	pbj_int(&j, "type_right", type_right);
+	pbj_hex(&j, "left", left, 10);
+	pbj_hex(&j, "right", right, 10);
+	pbj_end_obj(&j);
+	pb_emit(PB_EVENT_SESSION, pbj_finish(&j));
+}
+
+static void cloud_set_rtt_us(uint64_t rtt_us) { g_cloud_rtt_us = rtt_us; }
+
+static bool cloud_video_sample(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
+{
+	return session_video_cb(buf, buf_size, frames_lost, frame_recovered, user);
+}
+
+PB_API const PBCloudBridge *pb_cloud_bridge(void)
+{
+	static const PBCloudBridge bridge = {
+		PB_CLOUD_BRIDGE_VERSION,
+		cloud_emit,
+		cloud_log,
+		cloud_av_start,
+		cloud_av_stop,
+		cloud_video_sample,
+		cloud_audio_sink,
+		cloud_haptics_sink,
+		cloud_attach,
+		cloud_detach,
+		cloud_rumble,
+		cloud_triggers,
+		cloud_set_rtt_us,
+	};
+	return &bridge;
 }
 
 PB_API int32_t pb_mic_set_enabled(int32_t enabled)

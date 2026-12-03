@@ -44,6 +44,9 @@ class AppSettings {
     s.spatialAudio = j['spatial_audio'] as bool? ?? true;
     s.backgroundMinutes = j['background_minutes'] as int? ?? 5;
     s.homeStyle = j['home_style'] as int? ?? 0;
+    s.homeTab = j['home_tab'] as int? ?? 0;
+    s.cloudResolution = j['cloud_resolution'] as int? ?? 1080;
+    s.cloudBitrateKbps = j['cloud_bitrate'] as int? ?? 15000;
     s.lowLatency = j['low_latency'] as bool? ?? false;
     s.sleepOnExit = j['sleep_on_exit'] as bool? ?? false;
     s.touchControls = j['touch_controls'] as bool?;
@@ -137,6 +140,14 @@ class AppSettings {
   /// Home background: 0 animated (drifting aurora + moving artwork),
   /// 1 still, 2 classic (plain dark, no artwork).
   int homeStyle = 0;
+
+  /// Home tab: 0 = Remote Play, 1 = PS Cloud.
+  int homeTab = 0;
+
+  /// PS Cloud stream: height (720 / 1080 / 1440 / 2160) and bitrate.
+  int cloudResolution = 1080;
+  int cloudBitrateKbps = 15000;
+  static const cloudResolutions = [720, 1080, 1440, 2160];
 
   /// Presentation: newest frame at once (true) or evenly paced (false).
   bool lowLatency = false;
@@ -300,6 +311,9 @@ class AppSettings {
     'spatial_audio': spatialAudio,
     'background_minutes': backgroundMinutes,
     'home_style': homeStyle,
+    'home_tab': homeTab,
+    'cloud_resolution': cloudResolution,
+    'cloud_bitrate': cloudBitrateKbps,
     'low_latency': lowLatency,
     'sleep_on_exit': sleepOnExit,
     'touch_controls': touchControls,

@@ -13,6 +13,7 @@ import '../services/game_art.dart';
 import '../services/updater.dart';
 import '../ui/glass.dart';
 import '../widgets/stats_overlay.dart';
+import '../widgets/cloud_view.dart';
 import '../widgets/console_card.dart';
 import '../widgets/game_backdrop.dart';
 import 'logs_screen.dart';
@@ -280,8 +281,18 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             const _UpdateBanner(),
             const _DataBanner(),
+            HomeModeTabs(
+              value: state.settings.homeTab,
+              onChanged: (t) {
+                state.settings.homeTab = t;
+                state.saveSettings();
+                setState(() {});
+              },
+            ),
             const SizedBox(height: 18),
-            if (n == 0) ...[
+            if (state.settings.homeTab == 1)
+              CloudView(onPlay: (g) => _stream(StreamScreen(cloudGame: g)))
+            else if (n == 0) ...[
               const _EmptyState(),
               const SizedBox(height: 16),
               Center(
@@ -317,7 +328,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   );
                 },
               ),
-            if (n > 0 && state.recentGames.isNotEmpty) ...[
+            if (state.settings.homeTab == 0 && n > 0 && state.recentGames.isNotEmpty) ...[
               const SizedBox(height: 18),
               _RecentGames(
                 games: state.recentGames,

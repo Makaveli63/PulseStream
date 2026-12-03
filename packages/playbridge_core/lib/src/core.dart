@@ -227,6 +227,25 @@ class PulseStreamCore {
   final _regist = StreamController<RegistResult>.broadcast();
   final _session = StreamController<SessionEvent>.broadcast();
   final _psn = StreamController<PsnDeviceList>.broadcast();
+  final _cloud = StreamController<Map<String, dynamic>>.broadcast();
+  PSCBindings? _psc;
+  bool _pscTried = false;
+  bool _cloudRunning = false;
+
+  /// libpscloud (PS Cloud), loaded on first use. Null where unavailable.
+  PSCBindings? get _cloudLib {
+    if (!_pscTried && _ready) {
+      _pscTried = true;
+      _psc = PSCBindings.open();
+    }
+    return _psc;
+  }
+
+  /// PS Cloud (PS Plus Premium) is available on this platform.
+  bool get cloudAvailable => _cloudLib != null;
+
+  /// Catalog answers: {"type":"catalog","data":{...}} | {"type":"catalog_error","error":str}.
+  Stream<Map<String, dynamic>> get cloudEvents => _cloud.stream;
 
   /// Answers to [listPsnDevices].
   Stream<PsnDeviceList> get psnDevices => _psn.stream;
@@ -298,6 +317,8 @@ class PulseStreamCore {
           });
         }
         _session.add(ev);
+      case 5:
+        _cloud.add(data);
       case 4:
         _psn.add(PsnDeviceList(
           (data['devices'] as List? ?? const [])
@@ -398,13 +419,79 @@ class PulseStreamCore {
         _check(_b.sessionStart(cfg));
       });
 
-  void stopSession() => _b.sessionStop();
+  void stopSession() {
+    if (_cloudRunning) {
+      _cloudRunning = false;
+      _psc?.stop();
+    }
+    _b.sessionStop();
+  }
+
+  // ----------------------------------------------------------------- PS Cloud
+
+  /// Loads the cloud catalog; the answer arrives on [cloudEvents].
+  bool fetchCloudCatalog({required String npsso, required String locale, required String cacheDir, bool force = false}) {
+    final lib = _cloudLib;
+    if (lib == null) return false;
+    return using((arena) =>
+        lib.catalogFetch(npsso.toNativeUtf8(allocator: arena), locale.toNativeUtf8(allocator: arena),
+            cacheDir.toNativeUtf8(allocator: arena), force ? 1 : 0) >=
+        0);
+  }
+
+  void invalidateCloudCatalog(String cacheDir) =>
+      using((arena) => _cloudLib?.catalogInvalidate(cacheDir.toNativeUtf8(allocator: arena)));
+
+  /// Allocates a cloud machine and streams [gameIdentifier]. Progress
+  /// ("cloud_progress"), "connected" and "quit" arrive on [sessionEvents].
+  void startCloud({
+    required String serviceType,
+    required String gameIdentifier,
+    required String gameName,
+    required String npsso,
+    String storeCountry = '',
+    String storeLang = '',
+    String ownedEntitlementId = '',
+    String ownedPlatform = '',
+    String datacenter = '',
+    String language = 'en-US',
+    bool catalogIsForeign = false,
+    int resolution = 1080,
+    int bitrateKbps = 15000,
+    bool hardwareDecode = true,
+    int audioBufferMs = 80,
+  }) {
+    final lib = _cloudLib;
+    if (lib == null) throw PulseStreamException(-1, 'PS Cloud indisponible sur cet appareil');
+    using((arena) {
+      Pointer<Utf8> str(String v) => v.toNativeUtf8(allocator: arena);
+      final c = arena<PSCStartConfigStruct>();
+      c.ref.serviceType = str(serviceType);
+      c.ref.gameIdentifier = str(gameIdentifier);
+      c.ref.gameName = str(gameName);
+      c.ref.npsso = str(npsso);
+      c.ref.storeCountry = str(storeCountry);
+      c.ref.storeLang = str(storeLang);
+      c.ref.ownedEntitlementId = str(ownedEntitlementId);
+      c.ref.ownedPlatform = str(ownedPlatform);
+      c.ref.forcedDatacenter = str(datacenter);
+      c.ref.gameLanguage = str(language);
+      c.ref.catalogIsForeign = catalogIsForeign ? 1 : 0;
+      c.ref.resolution = resolution;
+      c.ref.bitrateKbps = bitrateKbps;
+      c.ref.hwDecode = hardwareDecode ? 1 : 0;
+      c.ref.audioBufferMs = audioBufferMs;
+      final err = lib.start(c);
+      if (err != 0) throw PulseStreamException(err, 'Démarrage PS Cloud impossible');
+    });
+    _cloudRunning = true;
+  }
 
   void setLoginPin(String pin) => using((arena) {
         _check(_b.sessionSetLoginPin(pin.toNativeUtf8(allocator: arena)));
       });
 
-  void goHome() => _b.sessionGoHome();
+  void goHome() => _cloudRunning ? _psc?.goHome() : _b.sessionGoHome();
   void sleepConsole() => _b.sessionSleepConsole();
   void requestKeyframe() => _b.sessionRequestIdr();
 

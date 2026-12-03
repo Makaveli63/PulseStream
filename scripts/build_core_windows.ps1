@@ -40,7 +40,7 @@ cmake -S packages/playbridge_core/src -B $BuildDir -G Ninja `
   "-DCMAKE_INSTALL_PREFIX=$root\$InstallDir"
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
 
-cmake --build $BuildDir --target playbridge_core
+cmake --build $BuildDir --target playbridge_core pscloud
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 cmake --install $BuildDir
 if ($LASTEXITCODE -ne 0) { throw "Install failed" }

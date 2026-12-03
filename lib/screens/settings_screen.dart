@@ -618,6 +618,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         GlassSection(
+          header: 'PS Cloud',
+          footer: 'Jeux PlayStation Plus Premium lancés sur les serveurs de Sony (onglet PS Cloud de l\'accueil). '
+              'Les jeux PS5 passent en H.265.',
+          children: [
+            _segmentRow<int>(
+              'Définition',
+              s.cloudResolution,
+              AppSettings.cloudResolutions,
+              (v) => v == 2160 ? '4K' : '${v}p',
+              (v) => _update(() => s.cloudResolution = v),
+            ),
+            _segmentRow<int>(
+              'Débit',
+              s.cloudBitrateKbps,
+              const [8000, 15000, 25000, 40000],
+              (v) => '${v ~/ 1000} Mb/s',
+              (v) => _update(() => s.cloudBitrateKbps = v),
+            ),
+          ],
+        ),
+        GlassSection(
           header: 'Icône de l\'application',
           footer: Platform.isIOS
               ? 'iPhone : une confirmation s\'affiche au changement.'

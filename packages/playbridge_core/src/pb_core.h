@@ -150,6 +150,10 @@ PB_API void pb_session_keyboard_accept(void);
 PB_API void pb_session_keyboard_reject(void);
 PB_API void pb_session_get_stats(PBStats *out);
 
+/* PS Cloud: function table handed to libpscloud (see pb_cloud_bridge.h). */
+struct pb_cloud_bridge_t;
+PB_API const struct pb_cloud_bridge_t *pb_cloud_bridge(void);
+
 /* ---------------------------------------------------------------------- */
 /* Input                                                                   */
 /* ---------------------------------------------------------------------- */
