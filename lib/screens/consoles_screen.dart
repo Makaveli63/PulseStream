@@ -69,6 +69,18 @@ class _ConsolesScreenState extends State<ConsolesScreen> {
                         child: CircularProgressIndicator(strokeWidth: 2, color: G.secondary),
                       ),
                     )
+                  else if (state.psnDevicesError != null && state.psnDevices.isEmpty)
+                    GlassRow(
+                      icon: Icons.cloud_off_rounded,
+                      iconColor: G.orange,
+                      title: 'Consoles du compte introuvables',
+                      trailing: GlassButton(
+                        label: 'Réessayer',
+                        icon: Icons.refresh_rounded,
+                        height: 40,
+                        onTap: state.refreshPsnDevices,
+                      ),
+                    )
                   else if (state.unpairedPsnDevices.isEmpty)
                     const GlassRow(
                       icon: Icons.check_circle_rounded,
