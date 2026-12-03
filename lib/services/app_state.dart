@@ -257,7 +257,9 @@ class AppState extends ChangeNotifier {
       try {
         X509Certificate? leaf;
         var trusted = true;
-        final sock = await SecureSocket.connect(host, 443, timeout: const Duration(seconds: 6), onBadCertificate: (c) {
+        // Checked against the engine's own trust file only (not the phone's
+        // store, which may know the intermediate when curl doesn't).
+        final sock = await SecureSocket.connect(host, 443, context: _engineContext(), timeout: const Duration(seconds: 6), onBadCertificate: (c) {
           leaf = c;
           trusted = false;
           return true;
@@ -287,6 +289,17 @@ class AppState extends ChangeNotifier {
     await file.writeAsBytes([..._caBase!, ...utf8.encode('\n${pems.join('\n')}\n')], flush: true);
     _caBase = await file.readAsBytes();
     core.setCaFile(file.path);
+  }
+
+  SecurityContext? _engineContext({bool withSystem = false}) {
+    final base = _caBase;
+    if (base == null) return withSystem ? null : SecurityContext(withTrustedRoots: false);
+    try {
+      return SecurityContext(withTrustedRoots: withSystem)..setTrustedCertificatesBytes(base);
+    } catch (e) {
+      logs.add(LogLine(2, 'Certificats : fichier illisible ($e)'));
+      return withSystem ? null : SecurityContext(withTrustedRoots: false);
+    }
   }
 
   static Future<List<int>?> _download(String url) async {
@@ -544,6 +557,7 @@ class AppState extends ChangeNotifier {
     }
     try {
       final token = await psnAccessToken();
+      await repairPsnChain().timeout(const Duration(seconds: 12), onTimeout: () {});
       // Fetched by Dart first (system certificates, longer timeout, retries:
       // the native request gives up after 5 s, too short on mobile data),
       // the native core only as a fallback.
@@ -568,7 +582,7 @@ class AppState extends ChangeNotifier {
     const url = 'https://web.np.playstation.com/api/cloudAssistedNavigation/v2/users/me/clients'
         '?platform=PS5&includeFields=device&limit=10&offset=0';
     for (var attempt = 0; attempt < 3; attempt++) {
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+      final client = HttpClient(context: _engineContext(withSystem: true))..connectionTimeout = const Duration(seconds: 10);
       try {
         final req = await client.getUrl(Uri.parse(url));
         req.headers.set('Authorization', 'Bearer $token');
@@ -581,6 +595,7 @@ class AppState extends ChangeNotifier {
           continue;
         }
         final clients = (jsonDecode(body) as Map<String, dynamic>)['clients'] as List? ?? const [];
+        logs.add(LogLine(3, 'Consoles PSN : ${clients.length} trouvée(s)'));
         return [
           for (final c in clients.whereType<Map>())
             PsnDevice.fromJson({

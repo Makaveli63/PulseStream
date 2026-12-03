@@ -54,7 +54,7 @@ jobs:
       - name: Build APK
         run: |
           for attempt in 1 2 3 4; do
-            if flutter build apk --release; then exit 0; fi
+            if flutter build apk --release --build-number=${{ github.run_number }} --dart-define=PS_BUILD=${{ github.run_number }}; then exit 0; fi
             echo "::warning::flutter build apk failed (attempt $attempt), retrying in $((attempt * 30))s"
             sleep $((attempt * 30))
           done
@@ -126,7 +126,7 @@ jobs:
         run: |
           $env:PLAYBRIDGE_CORE_DIR = "$PWD\core-install"
           flutter pub get
-          flutter build windows --release
+          flutter build windows --release --build-number=${{ github.run_number }} --dart-define=PS_BUILD=${{ github.run_number }}
 
       - name: Package
         shell: pwsh
@@ -168,7 +168,7 @@ jobs:
       - name: Build app
         run: |
           flutter pub get
-          flutter build ios --release --no-codesign
+          flutter build ios --release --no-codesign --build-number=${{ github.run_number }} --dart-define=PS_BUILD=${{ github.run_number }}
 
       - name: Package IPA
         run: |

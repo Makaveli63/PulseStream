@@ -595,7 +595,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               icon: Icons.info_rounded,
               iconColor: G.grey,
               title: 'À propos et licences',
-              subtitle: 'Moteur ${state.core.version} · protocole chiaki-ng (AGPL-3.0)',
+              subtitle: 'Version ${const String.fromEnvironment('PS_BUILD', defaultValue: 'dev')} · moteur ${state.core.version} · protocole chiaki-ng (AGPL-3.0)',
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: 'PulseStream',
