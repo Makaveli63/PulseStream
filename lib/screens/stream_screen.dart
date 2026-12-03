@@ -114,10 +114,44 @@ class _StreamScreenState extends State<StreamScreen> {
     } catch (_) {}
   }
 
-  bool get _superResAvailable => _srProgram != null;
+  bool get _superResAvailable => _srProgram != null || _nativeFsr;
+
+  // Windows + GPU path: FSR done natively like PXPlay (upscale to the
+  // window's pixels, then RCAS), instead of the Flutter sharpening filter.
+  bool get _nativeFsr => Platform.isWindows && state.settings.gpuRender && state.settings.hardwareDecode;
+  Size _fsrSize = Size.zero;
+  int _fsrLevel = -1;
+
+  void _applyFsr(Size physical) {
+    if (!_nativeFsr) return;
+    if (physical == _fsrSize && _superRes == _fsrLevel) return;
+    _fsrSize = physical;
+    _fsrLevel = _superRes;
+    if (_superRes <= 0 || physical.isEmpty) {
+      core.setFsr(0, 0, 0);
+      return;
+    }
+    // the 16:9 picture fitted in the view, in real pixels
+    var w = physical.width, h = w * 9 / 16;
+    if (h > physical.height) {
+      h = physical.height;
+      w = h * 16 / 9;
+    }
+    core.setFsr(w.round(), h.round(), AppSettings.superResStrength[_superRes]);
+  }
 
   Widget _video() {
     Widget v = Texture(textureId: _textureId!, filterQuality: FilterQuality.medium);
+    if (_nativeFsr) {
+      return LayoutBuilder(
+        builder: (context, box) {
+          final dpr = MediaQuery.devicePixelRatioOf(context);
+          final size = Size(box.maxWidth * dpr, box.maxHeight * dpr);
+          WidgetsBinding.instance.addPostFrameCallback((_) => _applyFsr(size));
+          return v;
+        },
+      );
+    }
     final program = _srProgram;
     if (_superRes > 0 && program != null) {
       final shader = program.fragmentShader()..setFloat(2, AppSettings.superResStrength[_superRes]);
@@ -152,6 +186,7 @@ class _StreamScreenState extends State<StreamScreen> {
 
   @override
   void dispose() {
+    if (_nativeFsr) core.setFsr(0, 0, 0);
     _applyGyro(false);
     if (_screens.isNotEmpty) core.setDualScreen(false);
     _padSub?.cancel();
@@ -879,7 +914,7 @@ class _StreamScreenState extends State<StreamScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Super résolution', style: G.body),
+                        Text(_nativeFsr ? 'Super résolution (FSR)' : 'Super résolution', style: G.body),
                         const SizedBox(height: 8),
                         GlassSegmented<int>(
                           value: _superRes,

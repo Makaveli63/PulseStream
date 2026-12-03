@@ -40,7 +40,8 @@ const char kShader[] = R"(
 Texture2DArray<float> texY : register(t0);
 Texture2DArray<float2> texC : register(t1);
 SamplerState smp : register(s0);
-cbuffer C : register(b0) { float4 scale; };
+cbuffer C : register(b0) { float4 scale; float4 src; float4 opt; }; // src: size, 1/size; opt.x: sharpness
+Texture2D<float4> texRGB; // FSR passes (slot 0 there)
 struct V { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 V vs(uint id : SV_VertexID)
 {
@@ -57,21 +58,74 @@ float4 ps(V i) : SV_Target
 	float3 rgb = float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x);
 	return float4(saturate(rgb), 1);
 }
+
+// FSR-style upscale (like PXPlay's FSR 1): 4x4 Catmull-Rom, clamped to the
+// 2x2 neighbourhood to avoid ringing (the EASU idea).
+float cr(float x)
+{
+	x = abs(x);
+	return x < 1 ? (1.5 * x - 2.5) * x * x + 1 : (x < 2 ? ((-0.5 * x + 2.5) * x - 4) * x + 2 : 0);
+}
+float3 ld(int2 p)
+{
+	return texRGB.Load(int3(clamp(p, int2(0, 0), int2(src.xy) - 1), 0)).rgb;
+}
+float4 ps_up(V i) : SV_Target
+{
+	float2 pos = i.uv * src.xy - 0.5;
+	int2 b = int2(floor(pos));
+	float2 f = pos - floor(pos);
+	float3 acc = 0, mn = 1, mx = 0;
+	float ws = 0;
+	[unroll] for(int y = -1; y <= 2; y++)
+	[unroll] for(int x = -1; x <= 2; x++)
+	{
+		float3 c = ld(b + int2(x, y));
+		float w = cr(x - f.x) * cr(y - f.y);
+		acc += c * w;
+		ws += w;
+		if(x >= 0 && x <= 1 && y >= 0 && y <= 1)
+		{
+			mn = min(mn, c);
+			mx = max(mx, c);
+		}
+	}
+	return float4(clamp(acc / ws, mn, mx), 1);
+}
+
+// RCAS (FSR 1 robust contrast-adaptive sharpening) at output resolution.
+float4 ps_rcas(V i) : SV_Target
+{
+	int2 c = int2(i.pos.xy);
+	float3 e = ld(c), b = ld(c + int2(0, -1)), d = ld(c + int2(-1, 0)), f = ld(c + int2(1, 0)), h = ld(c + int2(0, 1));
+	float3 mn4 = min(min(b, d), min(f, h));
+	float3 mx4 = max(max(b, d), max(f, h));
+	float3 hitMin = mn4 / (4.0 * mx4 + 1e-5);
+	float3 hitMax = (1.0 - mx4) / (4.0 * mn4 - 4.0 - 1e-5);
+	float3 l = max(-hitMin, hitMax);
+	float lobe = max(-0.1875, min(max(l.r, max(l.g, l.b)), 0.0)) * opt.x;
+	float3 col = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
+	return float4(saturate(col), 1);
+}
 )";
 
 struct Shader {
 	bool tried = false, ok = false;
 	ID3D11VertexShader *vs = nullptr;
 	ID3D11PixelShader *ps = nullptr;
+	ID3D11PixelShader *ps_up = nullptr;
+	ID3D11PixelShader *ps_rcas = nullptr;
 	ID3D11SamplerState *smp = nullptr;
 	ID3D11RasterizerState *rs = nullptr;
 	ID3D11Buffer *cb = nullptr;
-	float cb_scale[2] = { 0, 0 };
+
 	ID3D11Texture2D *src = nullptr; // decoder pool the views below belong to
 	static constexpr int kViews = 64;
 	ID3D11ShaderResourceView *y[kViews] = {};
 	ID3D11ShaderResourceView *c[kViews] = {};
 } g_sh;
+
+
 
 std::mutex g_mutex; // front / in_use / dimensions
 ID3D11Query *g_done = nullptr; // GPU work finished on a surface
@@ -97,6 +151,49 @@ template <typename T> void release(T *&p)
 		p->Release();
 		p = nullptr;
 	}
+}
+
+// FSR-style output (0 = off): drawn at the window's size, then sharpened.
+int g_fsr_w = 0, g_fsr_h = 0;
+float g_fsr_sharp = 0;
+struct Target {
+	ID3D11Texture2D *tex = nullptr;
+	ID3D11RenderTargetView *rtv = nullptr;
+	ID3D11ShaderResourceView *srv = nullptr;
+	int w = 0, h = 0;
+} g_mid, g_up;
+
+void free_target(Target &t)
+{
+	release(t.srv);
+	release(t.rtv);
+	release(t.tex);
+	t.w = t.h = 0;
+}
+
+bool ensure_target(Target &t, int w, int h)
+{
+	if(t.tex && t.w == w && t.h == h)
+		return true;
+	free_target(t);
+	D3D11_TEXTURE2D_DESC d = {};
+	d.Width = (UINT)w;
+	d.Height = (UINT)h;
+	d.MipLevels = 1;
+	d.ArraySize = 1;
+	d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+	d.SampleDesc.Count = 1;
+	d.Usage = D3D11_USAGE_DEFAULT;
+	d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+	if(FAILED(g_dev->CreateTexture2D(&d, nullptr, &t.tex)) || FAILED(g_dev->CreateRenderTargetView(t.tex, nullptr, &t.rtv))
+			|| FAILED(g_dev->CreateShaderResourceView(t.tex, nullptr, &t.srv)))
+	{
+		free_target(t);
+		return false;
+	}
+	t.w = w;
+	t.h = h;
+	return true;
 }
 
 void free_surfaces()
@@ -284,6 +381,19 @@ bool init_shader()
 		hr = g_dev->CreatePixelShader(psb->GetBufferPointer(), psb->GetBufferSize(), nullptr, &g_sh.ps);
 	release(vsb);
 	release(psb);
+	// FSR passes (optional: the plain picture works without them)
+	const char *extra[2] = { "ps_up", "ps_rcas" };
+	ID3D11PixelShader **dst[2] = { &g_sh.ps_up, &g_sh.ps_rcas };
+	for(int i = 0; i < 2 && SUCCEEDED(hr); i++)
+	{
+		ID3DBlob *b = nullptr, *e = nullptr;
+		if(SUCCEEDED(compile(kShader, sizeof(kShader) - 1, "pb_fsr", nullptr, nullptr, extra[i], "ps_4_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &e)))
+			g_dev->CreatePixelShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, dst[i]);
+		else
+			CHIAKI_LOGW(&pb_log, "D3D11: FSR shader %s: %s", extra[i], e ? (const char *)e->GetBufferPointer() : "?");
+		release(b);
+		release(e);
+	}
 	D3D11_SAMPLER_DESC sd = {};
 	sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
 	sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -297,7 +407,7 @@ bool init_shader()
 	if(SUCCEEDED(hr))
 		hr = g_dev->CreateRasterizerState(&rd, &g_sh.rs);
 	D3D11_BUFFER_DESC bd = {};
-	bd.ByteWidth = 16;
+	bd.ByteWidth = 48;
 	bd.Usage = D3D11_USAGE_DEFAULT;
 	bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 	if(SUCCEEDED(hr))
@@ -354,30 +464,55 @@ bool draw_shader(ID3D11Texture2D *src, const D3D11_TEXTURE2D_DESC &sd, int index
 	}
 	if(!s.rtv && FAILED(g_dev->CreateRenderTargetView(s.tex, nullptr, &s.rtv)))
 		return false;
-	float scale[4] = { (float)w / (float)sd.Width, (float)h / (float)sd.Height, 0, 0 };
-	if(scale[0] != g_sh.cb_scale[0] || scale[1] != g_sh.cb_scale[1])
+	// passes: YUV -> RGB (video size), then optionally FSR upscale to the
+	// window size and RCAS sharpening, the last one into the shared surface
+	const bool fsr = g_fsr_sharp > 0.001f || (g_fsr_w > w && g_fsr_h > h);
+	const bool up = fsr && g_sh.ps_up && g_fsr_w > w && g_fsr_h > h;
+	const bool sharp = fsr && g_sh.ps_rcas && g_fsr_sharp > 0.001f;
+	const int ow = up ? g_fsr_w : w, oh = up ? g_fsr_h : h;
+	if((up || sharp) && !ensure_target(g_mid, w, h))
+		return false;
+	if(up && sharp && !ensure_target(g_up, ow, oh))
+		return false;
+	auto pass = [&](ID3D11RenderTargetView *rtv, int tw, int th, ID3D11PixelShader *ps, ID3D11ShaderResourceView *const *views, UINT nviews,
+						float sx, float sy, int srcw, int srch) {
+		float cb[12] = { sx, sy, 0, 0, (float)srcw, (float)srch, 1.0f / (float)srcw, 1.0f / (float)srch, g_fsr_sharp, 0, 0, 0 };
+		g_ctx->UpdateSubresource(g_sh.cb, 0, nullptr, cb, 0, 0);
+		D3D11_VIEWPORT vp = { 0, 0, (float)tw, (float)th, 0, 1 };
+		g_ctx->OMSetRenderTargets(1, &rtv, nullptr);
+		g_ctx->RSSetViewports(1, &vp);
+		g_ctx->RSSetState(g_sh.rs);
+		g_ctx->IASetInputLayout(nullptr);
+		g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		g_ctx->VSSetShader(g_sh.vs, nullptr, 0);
+		g_ctx->VSSetConstantBuffers(0, 1, &g_sh.cb);
+		g_ctx->PSSetShader(ps, nullptr, 0);
+		g_ctx->PSSetConstantBuffers(0, 1, &g_sh.cb);
+		g_ctx->PSSetShaderResources(0, nviews, views);
+		g_ctx->PSSetSamplers(0, 1, &g_sh.smp);
+		g_ctx->Draw(3, 0);
+		ID3D11ShaderResourceView *none[2] = { nullptr, nullptr };
+		g_ctx->PSSetShaderResources(0, 2, none);
+		ID3D11RenderTargetView *no_rtv = nullptr;
+		g_ctx->OMSetRenderTargets(1, &no_rtv, nullptr);
+	};
+	ID3D11ShaderResourceView *yuv[2] = { g_sh.y[index], g_sh.c[index] };
+	const float sx = (float)w / (float)sd.Width, sy = (float)h / (float)sd.Height;
+	if(!up && !sharp)
+		pass(s.rtv, w, h, g_sh.ps, yuv, 2, sx, sy, w, h);
+	else
 	{
-		g_ctx->UpdateSubresource(g_sh.cb, 0, nullptr, scale, 0, 0);
-		g_sh.cb_scale[0] = scale[0];
-		g_sh.cb_scale[1] = scale[1];
+		pass(g_mid.rtv, w, h, g_sh.ps, yuv, 2, sx, sy, w, h);
+		if(up && sharp)
+		{
+			pass(g_up.rtv, ow, oh, g_sh.ps_up, &g_mid.srv, 1, 1, 1, w, h);
+			pass(s.rtv, ow, oh, g_sh.ps_rcas, &g_up.srv, 1, 1, 1, ow, oh);
+		}
+		else if(up)
+			pass(s.rtv, ow, oh, g_sh.ps_up, &g_mid.srv, 1, 1, 1, w, h);
+		else
+			pass(s.rtv, w, h, g_sh.ps_rcas, &g_mid.srv, 1, 1, 1, w, h);
 	}
-	D3D11_VIEWPORT vp = { 0, 0, (float)w, (float)h, 0, 1 };
-	ID3D11ShaderResourceView *views[2] = { g_sh.y[index], g_sh.c[index] };
-	g_ctx->OMSetRenderTargets(1, &s.rtv, nullptr);
-	g_ctx->RSSetViewports(1, &vp);
-	g_ctx->RSSetState(g_sh.rs);
-	g_ctx->IASetInputLayout(nullptr);
-	g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-	g_ctx->VSSetShader(g_sh.vs, nullptr, 0);
-	g_ctx->VSSetConstantBuffers(0, 1, &g_sh.cb);
-	g_ctx->PSSetShader(g_sh.ps, nullptr, 0);
-	g_ctx->PSSetShaderResources(0, 2, views);
-	g_ctx->PSSetSamplers(0, 1, &g_sh.smp);
-	g_ctx->Draw(3, 0);
-	ID3D11ShaderResourceView *none[2] = { nullptr, nullptr };
-	g_ctx->PSSetShaderResources(0, 2, none);
-	ID3D11RenderTargetView *no_rtv = nullptr;
-	g_ctx->OMSetRenderTargets(1, &no_rtv, nullptr);
 	if(!logged)
 	{
 		logged = true;
@@ -390,6 +525,16 @@ bool draw_shader(ID3D11Texture2D *src, const D3D11_TEXTURE2D_DESC &sd, int index
 } // namespace
 
 extern "C" {
+
+PB_API void pb_video_d3d11_set_fsr(int32_t width, int32_t height, float sharpness)
+{
+	// called from the UI thread; read by the decoder thread (plain values)
+	if(width > 3840 || height > 2160 || width < 0 || height < 0)
+		width = height = 0;
+	g_fsr_w = width & ~1;
+	g_fsr_h = height & ~1;
+	g_fsr_sharp = sharpness < 0 ? 0 : (sharpness > 1 ? 1 : sharpness);
+}
 
 PB_API void pb_video_d3d11_disable(void)
 {
@@ -469,11 +614,14 @@ bool pb_d3d11_present_texture(void *texture, int index, int w, int h)
 	ID3D11Texture2D *src = static_cast<ID3D11Texture2D *>(texture);
 	D3D11_TEXTURE2D_DESC sd;
 	src->GetDesc(&sd);
-	if(!ensure_surfaces(w, h))
+	// FSR: the shared surface is the window's size (Flutter then shows it 1:1)
+	const bool shader_path = (g_sh.ok || !g_sh.tried) && (sd.BindFlags & D3D11_BIND_SHADER_RESOURCE);
+	const bool fsr_up = shader_path && g_fsr_w > w && g_fsr_h > h && init_shader() && g_sh.ps_up;
+	if(!ensure_surfaces(fsr_up ? g_fsr_w : w, fsr_up ? g_fsr_h : h))
 		return false;
 	int idx = pick_back();
 	Surface &s = g_surf[idx];
-	if(g_sh.ok || !g_sh.tried)
+	if(shader_path)
 	{
 		if(draw_shader(src, sd, index, s, w, h))
 		{
@@ -481,7 +629,7 @@ bool pb_d3d11_present_texture(void *texture, int index, int w, int h)
 			return true;
 		}
 	}
-	if(!ensure_processor(sd.Width, sd.Height, (UINT)w, (UINT)h))
+	if(!ensure_processor(sd.Width, sd.Height, (UINT)g_surf_w, (UINT)g_surf_h))
 		return false;
 	if(!s.out_view)
 	{
@@ -500,9 +648,10 @@ bool pb_d3d11_present_texture(void *texture, int index, int w, int h)
 		return false;
 	}
 	RECT r = { 0, 0, w, h };
+	RECT o = { 0, 0, g_surf_w, g_surf_h };
 	g_vctx->VideoProcessorSetStreamSourceRect(g_vp, 0, TRUE, &r);
-	g_vctx->VideoProcessorSetStreamDestRect(g_vp, 0, TRUE, &r);
-	g_vctx->VideoProcessorSetOutputTargetRect(g_vp, TRUE, &r);
+	g_vctx->VideoProcessorSetStreamDestRect(g_vp, 0, TRUE, &o);
+	g_vctx->VideoProcessorSetOutputTargetRect(g_vp, TRUE, &o);
 	D3D11_VIDEO_PROCESSOR_STREAM stream = {};
 	stream.Enable = TRUE;
 	stream.pInputSurface = in_view;

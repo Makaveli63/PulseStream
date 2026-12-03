@@ -146,9 +146,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Mise à l\'échelle',
               s.superRes > 0,
               const [false, true],
-              (v) => v ? 'Super résolution 2x' : 'Désactivée',
+              (v) => v ? (Platform.isWindows ? 'FSR' : 'Super résolution') : 'Désactivée',
               (v) => _update(() => s.superRes = v ? 2 : 0),
-              subtitle: 'Agrandit et affine l\'image en temps réel à la résolution de votre écran (1440p, 4K).',
+              subtitle: Platform.isWindows
+                  ? 'FSR comme PXPlay : la carte graphique agrandit l\'image à la taille de la fenêtre (1440p, 4K) puis l\'affine (RCAS).'
+                  : 'Agrandit et affine l\'image en temps réel à la résolution de votre écran (1440p, 4K).',
             ),
             if (s.superRes > 0)
               _segmentRow<int>(

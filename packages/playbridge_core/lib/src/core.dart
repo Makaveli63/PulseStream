@@ -449,6 +449,16 @@ class PulseStreamCore {
         ly.clamp(-32768, 32767), rx.clamp(-32768, 32767), ry.clamp(-32768, 32767));
   }
 
+  /// Windows: FSR-style upscale of the video to [width] x [height] pixels
+  /// (0 = video size) with RCAS sharpening [sharpness] 0..1, done on the GPU
+  /// like PXPlay. Returns false where unsupported.
+  bool setFsr(int width, int height, double sharpness) {
+    final f = _ready ? _b.videoSetFsr : null;
+    if (f == null) return false;
+    f(width, height, sharpness);
+    return true;
+  }
+
   /// Physical controllers' buttons (PBButtons bits) plus left stick
   /// directions (bits 24-27: left, right, up, down), for menu navigation.
   int navState() => _ready ? _b.inputNavState() : 0;
