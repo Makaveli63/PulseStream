@@ -10,6 +10,7 @@ import 'package:quick_actions/quick_actions.dart';
 import '../models/console.dart';
 import '../services/app_state.dart';
 import '../services/game_art.dart';
+import '../services/updater.dart';
 import '../ui/glass.dart';
 import '../widgets/stats_overlay.dart';
 import '../widgets/console_card.dart';
@@ -40,6 +41,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _setupShortcuts();
     _setupLinks();
     state.updateHomeWidget();
+    Updater.instance.check();
   }
 
   // pulsestream://play (iPhone widget): start the last console
@@ -267,6 +269,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
           children: [
+            const _UpdateBanner(),
             const _DataBanner(),
             const SizedBox(height: 18),
             if (n == 0) ...[
@@ -483,6 +486,56 @@ class _RecentGames extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// "Mise à jour disponible" card (Android, checked once a day).
+class _UpdateBanner extends StatelessWidget {
+  const _UpdateBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final u = Updater.instance;
+    return ListenableBuilder(
+      listenable: u,
+      builder: (context, _) {
+        if (u.available == null) return const SizedBox.shrink();
+        final p = u.progress;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: GlassPanel(
+            padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
+            child: Row(
+              children: [
+                const Icon(Icons.system_update_rounded, color: G.accent, size: 28),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Nouvelle version disponible (build ${u.available})', style: G.body),
+                      const SizedBox(height: 2),
+                      if (p != null) ...[
+                        const SizedBox(height: 6),
+                        LinearProgressIndicator(value: p, minHeight: 4, borderRadius: BorderRadius.circular(2)),
+                        const SizedBox(height: 4),
+                        Text('Téléchargement ${(p * 100).round()} %', style: G.caption),
+                      ] else
+                        Text(u.message ?? 'Vous avez la build ${Updater.current}', style: G.caption),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                p != null
+                    ? GlassButton(label: 'Annuler', onTap: u.cancel)
+                    : GlassButton(label: 'Installer', prominent: true, onTap: u.install),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

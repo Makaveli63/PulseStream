@@ -224,6 +224,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await _applyOrientation();
     }
+    core.setLowLatency(state.settings.lowLatency);
     if (Platform.isWindows) {
       core.setDeband(state.settings.deband);
       // needs the GPU shader path (hardware decoding + GPU rendering)

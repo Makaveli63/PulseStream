@@ -70,7 +70,7 @@ static void *output_thread_func(void *user)
 			if(info.size != 0)
 			{
 				int64_t now = now_ns();
-				int64_t t = next;
+				int64_t t = pb_low_latency ? now : next; // lowest latency: no pacing
 				if(t < now)
 					t = now;
 				if(t > now + 2 * interval)

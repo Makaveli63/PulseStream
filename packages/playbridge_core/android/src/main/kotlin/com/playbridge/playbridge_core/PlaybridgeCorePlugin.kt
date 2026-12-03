@@ -196,6 +196,12 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 }
                 result.success(null)
             }
+            "installApk" -> {
+                val path = call.arguments as? String ?: ""
+                result.success(PlaybridgeUpdater.install(context, activity, path) { status ->
+                    Handler(Looper.getMainLooper()).post { channel.invokeMethod("installStatus", status) }
+                })
+            }
             "setFullscreen" -> result.success(null) // handled by SystemChrome in Dart
             else -> result.notImplemented()
         }

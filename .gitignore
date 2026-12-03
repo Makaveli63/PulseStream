@@ -52,3 +52,6 @@ app.*.map.json
 /core-install/
 /deps/
 /vcpkg_installed/
+
+# fixed public signing key for CI builds (password "android", not a secret)
+!android/app/pulsestream.keystore

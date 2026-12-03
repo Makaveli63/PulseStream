@@ -472,6 +472,11 @@ class PulseStreamCore {
     }
   }
 
+  /// Presentation: lowest latency (newest frame at once) or smooth (paced).
+  void setLowLatency(bool on) {
+    if (_ready) _b.videoSetLowLatency?.call(on ? 1 : 0);
+  }
+
   /// Windows GPU path: anti-banding + dithering (phones: in the Flutter shader).
   void setDeband(bool on) {
     if (_ready) _b.videoSetDeband?.call(on ? 1 : 0);
@@ -706,6 +711,20 @@ class PulseStreamCore {
     } catch (_) {}
   }
 
+  /// Android: installs a downloaded APK (Android asks the user to confirm).
+  /// Returns "ok", "permission" (settings opened) or an error.
+  Future<String> installApk(String path, {void Function(String)? onStatus}) async {
+    listenNative();
+    _installStatus = onStatus;
+    try {
+      return await _channel.invokeMethod<String>('installApk', path) ?? 'échec';
+    } catch (e) {
+      return '$e';
+    }
+  }
+
+  void Function(String)? _installStatus;
+
   /// "Déconnecter" tapped in the background notification.
   void Function()? onKeepAliveQuit;
   bool _handlerSet = false;
@@ -714,6 +733,7 @@ class PulseStreamCore {
     _handlerSet = true;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'keepAliveQuit') onKeepAliveQuit?.call();
+      if (call.method == 'installStatus') _installStatus?.call(call.arguments as String? ?? '');
       return null;
     });
   }

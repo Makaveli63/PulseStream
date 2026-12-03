@@ -929,6 +929,14 @@ static void pb_stream_activity(bool active)
 #endif
 }
 
+volatile int pb_low_latency = 0;
+
+PB_API void pb_video_set_low_latency(int32_t on)
+{
+	pb_low_latency = on ? 1 : 0;
+	CHIAKI_LOGI(&pb_log, "Presentation: %s", on ? "lowest latency" : "smooth");
+}
+
 static bool session_video_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
 {
 #ifdef _WIN32

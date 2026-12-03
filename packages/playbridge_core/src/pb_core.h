@@ -226,6 +226,9 @@ PB_API void pb_video_d3d11_set_fsr(int32_t width, int32_t height, float sharpnes
 PB_API void pb_video_d3d11_set_framegen(int32_t on, float stream_fps);
 /** Windows: anti-banding + dithering of the picture. */
 PB_API void pb_video_d3d11_set_deband(int32_t on);
+
+/* 1 = lowest latency presentation, 0 = smooth (default). All platforms. */
+PB_API void pb_video_set_low_latency(int32_t on);
 /** Shared HANDLE of the latest frame (or NULL); pair with release. */
 PB_API void *pb_video_d3d11_acquire(int32_t *width, int32_t *height);
 PB_API void pb_video_d3d11_release(void);

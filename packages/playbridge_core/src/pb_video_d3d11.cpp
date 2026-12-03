@@ -492,7 +492,8 @@ void publish(int idx, int w, int h, int before = -1)
 	{
 		std::lock_guard<std::mutex> lock(g_mutex);
 		g_drawing = -1;
-		const int cap = g_fg_live ? 3 : 2; // never more than 2 real frames (33 ms) behind
+		// never more than 2 real frames (33 ms) behind; lowest latency: newest only
+		const int cap = g_fg_live ? 3 : (pb_low_latency ? 1 : 2);
 		for(int f : { before, idx })
 		{
 			if(f < 0)
@@ -567,7 +568,9 @@ void pacer_loop()
 				// A frame still waiting after this one for a whole second means
 				// we run one refresh late for good: catch up by skipping one.
 				int take = 0;
-				if(g_qn > (g_fg_live ? 2 : 1))
+				if(pb_low_latency && !g_fg_live)
+					take = g_qn - 1; // newest frame right away
+				else if(g_qn > (g_fg_live ? 2 : 1))
 				{
 					if(++g_backlog > 20)
 					{

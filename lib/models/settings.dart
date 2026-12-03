@@ -44,6 +44,7 @@ class AppSettings {
     s.spatialAudio = j['spatial_audio'] as bool? ?? true;
     s.backgroundMinutes = j['background_minutes'] as int? ?? 5;
     s.homeStyle = j['home_style'] as int? ?? 0;
+    s.lowLatency = j['low_latency'] as bool? ?? false;
     s.touchControls = j['touch_controls'] as bool?;
     s.touchOpacity = (j['touch_opacity'] as num?)?.toDouble() ?? 0.55;
     s.rumble = j['rumble'] as bool? ?? true;
@@ -135,6 +136,9 @@ class AppSettings {
   /// Home background: 0 animated (drifting aurora + moving artwork),
   /// 1 still, 2 classic (plain dark, no artwork).
   int homeStyle = 0;
+
+  /// Presentation: newest frame at once (true) or evenly paced (false).
+  bool lowLatency = false;
   static const homeStyleLabels = ['Animé', 'Statique', 'Classique'];
 
   /// null = automatic (on for phones/tablets, off on desktop)
@@ -292,6 +296,7 @@ class AppSettings {
     'spatial_audio': spatialAudio,
     'background_minutes': backgroundMinutes,
     'home_style': homeStyle,
+    'low_latency': lowLatency,
     'touch_controls': touchControls,
     'touch_opacity': touchOpacity,
     'rumble': rumble,

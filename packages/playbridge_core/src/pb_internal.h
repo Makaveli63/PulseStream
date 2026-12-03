@@ -18,6 +18,10 @@ extern "C" {
 
 extern ChiakiLog pb_log;
 
+/* Presentation: 1 = lowest latency (newest frame at once, no pacing),
+ * 0 = smooth (frames evenly spaced, up to 2 behind). */
+extern volatile int pb_low_latency;
+
 /* ---- event bus ---- */
 void pb_emit(PBEventType type, char *json); // takes ownership of json
 void pb_emit_session(const char *json_fmt, ...);

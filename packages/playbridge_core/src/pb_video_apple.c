@@ -90,7 +90,9 @@ PB_API int32_t pb_video_advance(void)
 	if(g.qn > 0)
 	{
 		int take = 0;
-		if(g.qn > 1)
+		if(pb_low_latency)
+			take = g.qn - 1; // lowest latency: newest frame right away
+		else if(g.qn > 1)
 		{
 			if(++g.backlog > 20) // a frame late for a third of a second: catch up
 			{

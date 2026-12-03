@@ -36,11 +36,21 @@ android {
         abortOnError = false
     }
 
+    // Fixed key (public password "android", not a secret): every APK built
+    // by the CI has the same signature, so a new version installs over the
+    // previous one (in-app updates included).
+    signingConfigs {
+        create("pulsestream") {
+            storeFile = file("pulsestream.keystore")
+            storePassword = "android"
+            keyAlias = "pulsestream"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("pulsestream")
         }
     }
 }

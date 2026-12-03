@@ -6,6 +6,7 @@ import 'package:playbridge_core/playbridge_core.dart';
 
 import '../models/settings.dart';
 import '../services/app_state.dart';
+import '../services/updater.dart';
 import '../ui/glass.dart';
 import '../widgets/stats_overlay.dart';
 import '../util/bytes.dart';
@@ -160,6 +161,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 (v) => AppSettings.superResLabels[v],
                 (v) => _update(() => s.superRes = v),
               ),
+            _segmentRow<bool>(
+              'Affichage des images',
+              s.lowLatency,
+              const [false, true],
+              (v) => v ? 'Latence minimale' : 'Fluide',
+              (v) => _update(() => s.lowLatency = v),
+              subtitle: s.lowLatency
+                  ? 'Chaque image est montrée dès qu\'elle arrive : réaction la plus rapide, saccades possibles en Wi-Fi'
+                  : 'Images espacées régulièrement même quand le réseau hoquette (jusqu\'à 1 image de retard)',
+            ),
             GlassRow(
               icon: Icons.gradient_rounded,
               iconColor: const Color(0xFF64D2FF),
@@ -662,6 +673,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: 'Journal détaillé',
               trailing: GlassSwitch(value: s.verboseLogs, onChanged: (v) => _update(() => s.verboseLogs = v)),
             ),
+            if (Updater.supported)
+              ListenableBuilder(
+                listenable: Updater.instance,
+                builder: (context, _) {
+                  final u = Updater.instance;
+                  return GlassRow(
+                    icon: Icons.system_update_rounded,
+                    iconColor: G.accent,
+                    title: u.available != null ? 'Mise à jour : build ${u.available}' : 'Rechercher une mise à jour',
+                    subtitle: u.progress != null
+                        ? 'Téléchargement ${(u.progress! * 100).round()} %'
+                        : (u.message ?? 'Vérifiée chaque jour, jamais installée pendant une partie'),
+                    trailing: u.checking
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                        : null,
+                    onTap: u.available != null ? u.install : () => u.check(force: true),
+                  );
+                },
+              ),
             GlassRow(
               icon: Icons.info_rounded,
               iconColor: G.grey,
