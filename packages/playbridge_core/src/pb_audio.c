@@ -67,7 +67,10 @@ typedef struct {
 	size_t ring_read;
 	size_t ring_fill;  // in samples
 	bool primed;       // playback starts once target latency is buffered
-	int32_t target_ms;
+	int32_t target_ms; // current target, adapted between floor_ms and max_ms
+	int32_t max_ms;    // the "Tampon audio" setting: never more than this
+	int32_t floor_ms;
+	uint32_t steady;   // decoded frames since the last underrun
 } PBAudio;
 
 static PBAudio g_audio;
@@ -117,7 +120,12 @@ static void data_callback(ma_device *device, void *output, const void *input, ma
 			g_audio.ring_fill -= chunk;
 		}
 		if(g_audio.ring_fill == 0 && got < wanted)
-			g_audio.primed = false; // underrun: re-buffer
+		{
+			g_audio.primed = false; // underrun: re-buffer, with a bit more margin
+			g_audio.steady = 0;
+			if(g_audio.target_ms < g_audio.max_ms)
+				g_audio.target_ms = g_audio.target_ms + 10 > g_audio.max_ms ? g_audio.max_ms : g_audio.target_ms + 10;
+		}
 	}
 	chiaki_mutex_unlock(&g_audio.mutex);
 
@@ -213,6 +221,13 @@ static void audio_frame_cb(uint8_t *buf, size_t buf_size, void *user)
 	size_t count = (size_t)samples * g_audio.channels;
 
 	chiaki_mutex_lock(&g_audio.mutex);
+	// Adaptive latency (like PXPlay/Asobi): start low, grow on an underrun,
+	// shrink again after ~20 s without one.
+	if(++g_audio.steady >= 2000 && g_audio.target_ms > g_audio.floor_ms)
+	{
+		g_audio.steady = 0;
+		g_audio.target_ms = g_audio.target_ms - 5 < g_audio.floor_ms ? g_audio.floor_ms : g_audio.target_ms - 5;
+	}
 	// Keep latency bounded (sound in sync with the picture): above target +
 	// half of it (at least 30 ms), drop the oldest audio back to the target.
 	// It used to wait until 3x the target, so the sound could lag ~200 ms.
@@ -246,7 +261,11 @@ ChiakiErrorCode pb_audio_start(int32_t buffer_ms)
 		g_audio_mutex_init = true;
 	}
 	pb_audio_stop();
-	g_audio.target_ms = buffer_ms < 20 ? 20 : (buffer_ms > 300 ? 300 : buffer_ms);
+	g_audio.max_ms = buffer_ms < 20 ? 20 : (buffer_ms > 300 ? 300 : buffer_ms);
+	g_audio.floor_ms = g_audio.max_ms < 30 ? g_audio.max_ms : 30;
+	// start halfway between the floor and the setting
+	g_audio.target_ms = (g_audio.floor_ms + g_audio.max_ms) / 2;
+	g_audio.steady = 0;
 	g_audio.started = true;
 	return CHIAKI_ERR_SUCCESS;
 }

@@ -272,7 +272,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             GlassRow(title: 'Volume', trailing: _value('${(s.volume * 100).round()} %')),
             GlassSlider(value: s.volume, onChanged: (v) => _update(() => s.volume = v)),
-            GlassRow(title: 'Tampon audio', trailing: _value('${s.audioBufferMs} ms')),
+            GlassRow(
+              title: 'Tampon audio maximum',
+              subtitle: 'Le son démarre plus bas et ne monte jusqu\'ici qu\'en cas de coupure',
+              trailing: _value('${s.audioBufferMs} ms'),
+            ),
             GlassSlider(
               min: 20,
               max: 200,

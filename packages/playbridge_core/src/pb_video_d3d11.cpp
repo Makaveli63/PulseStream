@@ -363,7 +363,7 @@ void publish(int idx, int w, int h)
 	if(g_pacer_on)
 	{
 		std::lock_guard<std::mutex> lock(g_mutex);
-		if(g_qn >= 3) // never more than 3 frames (50 ms) behind
+		if(g_qn >= 2) // never more than 2 frames (33 ms) behind
 		{
 			for(int i = 1; i < g_qn; i++)
 				g_queue[i - 1] = g_queue[i];
@@ -416,7 +416,7 @@ void pacer_loop()
 				int take = 0;
 				if(g_qn > 1)
 				{
-					if(++g_backlog > 60)
+					if(++g_backlog > 20)
 					{
 						take = 1;
 						g_backlog = 0;

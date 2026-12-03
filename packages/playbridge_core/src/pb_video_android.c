@@ -77,7 +77,7 @@ static void *output_thread_func(void *user)
 					t = now + 2 * interval;
 				if(t - now > interval / 2)
 				{
-					if(++ahead > 60) // a whole second behind for nothing: catch up gently
+					if(++ahead > 20) // a third of a second behind for nothing: catch up
 						t -= interval / 8;
 				}
 				else

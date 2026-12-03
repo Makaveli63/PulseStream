@@ -92,7 +92,7 @@ PB_API int32_t pb_video_advance(void)
 		int take = 0;
 		if(g.qn > 1)
 		{
-			if(++g.backlog > 60) // a frame late for a whole second: catch up
+			if(++g.backlog > 20) // a frame late for a third of a second: catch up
 			{
 				take = 1;
 				g.backlog = 0;
@@ -149,7 +149,7 @@ static void output_callback(void *ref, void *frame_ref, OSStatus status, VTDecod
 	chiaki_mutex_lock(&g.mutex);
 	if(g_paced)
 	{
-		if(g.qn >= 3) // never more than 3 frames behind
+		if(g.qn >= 2) // never more than 2 frames behind
 		{
 			old = g.queue[0];
 			for(int i = 1; i < g.qn; i++)
