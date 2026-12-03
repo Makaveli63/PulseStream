@@ -3,7 +3,11 @@ left half = black controller (icon), right half = white controller (icon_dark).
 Writes the same files make_icons.py + render.js produce, then run export.py."""
 from PIL import Image, ImageDraw, ImageFilter
 
-SRC = 'tool/icons/source/manettes.jpg'
+import os
+# manettes_hd.jpg: the same artwork upscaled x4 by Real-ESRGAN (anime model, .github/workflows/icon-hd.yml)
+SRC = 'tool/icons/source/manettes_hd.jpg'
+K = 4 if os.path.exists(SRC) else 1
+if K == 1: SRC = 'tool/icons/source/manettes.jpg'
 CROPS = {'icon': (0, 40, 688, 728), 'icon_dark': (688, 40, 1376, 728)}
 N = 2048
 
@@ -16,7 +20,7 @@ def rounded(img):
 
 src = Image.open(SRC).convert('RGB')
 for name, box in CROPS.items():
-    sq = src.crop(box).resize((N, N), Image.LANCZOS).filter(ImageFilter.UnsharpMask(radius=3, percent=60, threshold=2))
+    sq = src.crop(tuple(v * K for v in box)).resize((N, N), Image.LANCZOS)
     rounded(sq).save(f'assets/icon/{name}.png')
     sq.save(f'build/icons/{name}_square.png')
     # Android adaptive: artwork in the 70 % safe zone over a blurred copy of itself
