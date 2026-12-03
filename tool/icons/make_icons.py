@@ -387,37 +387,98 @@ N_BUMP_L = 'M138 228 C138 208 150 198 170 196 L278 192 C292 192 300 200 300 212 
 N_BUMP_R = _flip(N_BUMP_L)
 
 
+def stops(lst):
+    return ''.join(f'<stop offset="{o}" stop-color="{c}"/>' for o, c in lst)
+
+
+def frond(x, y, ang, L, curl, col, op):
+    """A palm leaf seen from above: curved rib with long pointed leaflets."""
+    a = math.radians(ang); end = (x + math.cos(a) * L, y + math.sin(a) * L)
+    nx, ny = -math.sin(a), math.cos(a)
+    ctrl = (x + math.cos(a) * L * .5 + nx * L * curl, y + math.sin(a) * L * .5 + ny * L * curl)
+    out = []; n = 12
+    pts = [bez((x, y), ctrl, end, i / n) for i in range(n + 1)]
+    for i in range(1, n):
+        t = i / n; p = pts[i]; q = pts[i + 1]
+        dx, dy = q[0] - p[0], q[1] - p[1]; m = math.hypot(dx, dy) or 1; ux, uy = dx / m, dy / m
+        ll = L * .45 * math.sin(math.pi * min(1, t * 1.05)) ** .5 + 6
+        for s in (1, -1):
+            an = math.atan2(uy, ux) + s * .55
+            tip = (p[0] + math.cos(an) * ll, p[1] + math.sin(an) * ll)
+            bw = 10 * (1 - t) + 4
+            out.append(f'<path d="M{p[0] - uy * bw * s:.1f} {p[1] + ux * bw * s:.1f} '
+                       f'Q{(p[0] + tip[0]) / 2 + uy * 4 * s:.1f} {(p[1] + tip[1]) / 2 - ux * 4 * s:.1f} {tip[0]:.1f} {tip[1]:.1f} '
+                       f'L{p[0] + ux * bw * 2.2:.1f} {p[1] + uy * bw * 2.2:.1f}Z"/>')
+    out.append(f'<path d="M{x} {y} Q{ctrl[0]:.1f} {ctrl[1]:.1f} {end[0]:.1f} {end[1]:.1f}" fill="none" stroke="{col}" stroke-width="5" stroke-linecap="round"/>')
+    return f'<g fill="{col}" opacity="{op}">' + ''.join(out) + '</g>'
+
+
+FRONDS = ((-30, 300, 28, 300, .18), (-40, 470, 8, 330, .2), (-20, 640, -18, 300, -.18), (30, 840, -48, 260, .15),
+          (330, 230, 150, 200, -.2), (150, 210, 70, 210, .25), (260, 600, 115, 230, .2))
+
+
 def neon_pad(theme):
-    def glow(d, w, op, stroke='url(#neonV)', clip=''):
+    T = dict(edge=[(0, '#6FE6FF'), (.4, '#4F86FF'), (.75, '#9A4DFF'), (1, '#C64DFF')],
+             core=[(0, '#55C2FF'), (.3, '#3F78FF'), (.65, '#6A45F0'), (1, '#5A2BC8')], core_hi=('#9FE3FF', .55),
+             rimglow=('#8A3CFF', .5), frond=None, tint=None, well=[(0, '#1B2A8A'), (.8, '#2440C8'), (1, '#4A7BFF')],
+             ring='#8FE6FF', bar='#5FD8FF', light_stick=False, pill='#C9A2FF')
+    T.update(theme)
+
+    def glow(d, w, op, clip=''):
         c = f' clip-path="url(#{clip})"' if clip else ''
-        return (f'<path d="{d}" fill="none" stroke="{stroke}" stroke-width="{w * 4.5}" opacity="{op * .6}" filter="url(#neonBlur)"{c}/>'
-                f'<path d="{d}" fill="none" stroke="{stroke}" stroke-width="{w}" opacity="{op}" stroke-linecap="round"{c}/>'
+        return (f'<path d="{d}" fill="none" stroke="url(#neonV)" stroke-width="{w * 4.5}" opacity="{op * .6}" filter="url(#neonBlur)"{c}/>'
+                f'<path d="{d}" fill="none" stroke="url(#neonV)" stroke-width="{w}" opacity="{op}" stroke-linecap="round"{c}/>'
                 f'<path d="{d}" fill="none" stroke="#fff" stroke-width="{w * .35}" opacity="{op * .55}" stroke-linecap="round"{c}/>')
 
     def sc(cx, cy, k, body):
         return f'<g transform="translate({cx} {cy}) scale({k}) translate({-cx} {-cy})">{body}</g>'
-    sym = theme['sym']
+
+    def white_stick(cx, cy):
+        return (f'<circle cx="{cx}" cy="{cy}" r="56" fill="#000" opacity=".35" filter="url(#soft6)"/>'
+                f'<circle cx="{cx}" cy="{cy}" r="50" fill="url(#wStick)"/>'
+                f'<circle cx="{cx}" cy="{cy}" r="50" fill="none" stroke="#B9A6DA" stroke-width="2.5"/>'
+                f'<circle cx="{cx}" cy="{cy + 1}" r="36" fill="url(#wDish)"/>'
+                f'<circle cx="{cx}" cy="{cy + 1}" r="36" fill="none" stroke="#9F8CC4" stroke-opacity=".6" stroke-width="2"/>'
+                f'<path d="M{cx - 38} {cy - 18} A42 42 0 0 1 {cx + 10} {cy - 41}" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".9"/>')
+    sym = T['sym']
     dots = ''.join(f'<circle cx="{476 + 12 * i}" cy="{432 + 11 * j}" r="3.6" fill="#0A0820" opacity=".8"/>'
                    for i in range(7) for j in range(2))
     wells = ''.join(f'<circle cx="{x}" cy="500" r="80" fill="url(#well)"/>'
-                    f'<circle cx="{x}" cy="500" r="74" fill="none" stroke="#8FE6FF" stroke-width="3" opacity=".5" filter="url(#soft2)"/>'
+                    f'<circle cx="{x}" cy="500" r="74" fill="none" stroke="{T["ring"]}" stroke-width="3" opacity=".6" filter="url(#soft2)"/>'
                     for x in (350, 674))
     faces = ''.join(sc(x, y, 1.22, face_button(x, y, k, sym))
                     for x, y, k in ((830, 296, 'tri'), (904, 370, 'circle'), (830, 444, 'cross'), (756, 370, 'square')))
+    leaves = ''
+    if T['frond']:
+        col, op = T['frond']
+        fl = ''.join(frond(x, y, a, L, c, col, op) for x, y, a, L, c in FRONDS)
+        leaves = (f'<g clip-path="url(#wings)">{fl}'
+                  f'<g transform="translate(1024 0) scale(-1 1)"><g transform="translate(0 40)">{fl}</g></g></g>')
+    tint = ''
+    if T['tint']:
+        tc, to = T['tint']
+        tint = ''.join(f'<radialGradient id="tint{k}" gradientUnits="userSpaceOnUse" cx="{cx}" cy="720" r="430">'
+                       f'<stop offset="0" stop-color="{tc}" stop-opacity="{to}"/><stop offset=".55" stop-color="{tc}" stop-opacity="{to * .6}"/>'
+                       f'<stop offset="1" stop-color="{tc}" stop-opacity="0"/></radialGradient><path d="{d}" fill="url(#tint{k})"/>'
+                       for k, cx, d in (('L', -20, N_WING_L), ('R', 1044, N_WING_R)))
+    sticks = (white_stick(350, 500) + white_stick(674, 500)) if T['light_stick'] else \
+        (sc(350, 500, 1.18, stick(350, 500)) + sc(674, 500, 1.18, stick(674, 500)))
     return f'''
     <defs>
-      <linearGradient id="neonV" gradientUnits="userSpaceOnUse" x1="0" y1="190" x2="0" y2="850">
-        <stop offset="0" stop-color="#6FE6FF"/><stop offset=".4" stop-color="#4F86FF"/><stop offset=".75" stop-color="#9A4DFF"/><stop offset="1" stop-color="#C64DFF"/></linearGradient>
-      <linearGradient id="core" gradientUnits="userSpaceOnUse" x1="0" y1="380" x2="0" y2="840">
-        <stop offset="0" stop-color="#55C2FF"/><stop offset=".3" stop-color="#3F78FF"/><stop offset=".65" stop-color="#6A45F0"/><stop offset="1" stop-color="#5A2BC8"/></linearGradient>
-      <radialGradient id="coreHi" gradientUnits="userSpaceOnUse" cx="512" cy="430" r="230"><stop offset="0" stop-color="#9FE3FF" stop-opacity=".55"/><stop offset="1" stop-color="#9FE3FF" stop-opacity="0"/></radialGradient>
-      <linearGradient id="wing" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{theme['wing'][0]}"/><stop offset="1" stop-color="{theme['wing'][1]}"/></linearGradient>
-      <linearGradient id="padN" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{theme['pad'][0][1]}"/><stop offset="1" stop-color="{theme['pad'][1][1]}"/></linearGradient>
-      <radialGradient id="well" cx=".45" cy=".4" r=".6"><stop offset="0" stop-color="#1B2A8A"/><stop offset=".8" stop-color="#2440C8"/><stop offset="1" stop-color="#4A7BFF"/></radialGradient>
-      <radialGradient id="bar" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#E4FBFF"/><stop offset=".4" stop-color="#5FD8FF" stop-opacity=".8"/><stop offset="1" stop-color="#5FD8FF" stop-opacity="0"/></radialGradient>
+      <linearGradient id="neonV" gradientUnits="userSpaceOnUse" x1="0" y1="190" x2="0" y2="850">{stops(T['edge'])}</linearGradient>
+      <linearGradient id="core" gradientUnits="userSpaceOnUse" x1="0" y1="380" x2="0" y2="840">{stops(T['core'])}</linearGradient>
+      <radialGradient id="coreHi" gradientUnits="userSpaceOnUse" cx="512" cy="430" r="230"><stop offset="0" stop-color="{T['core_hi'][0]}" stop-opacity="{T['core_hi'][1]}"/><stop offset="1" stop-color="{T['core_hi'][0]}" stop-opacity="0"/></radialGradient>
+      <linearGradient id="wing" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{T['wing'][0]}"/><stop offset="1" stop-color="{T['wing'][1]}"/></linearGradient>
+      <linearGradient id="padN" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{T['pad'][0][1]}"/><stop offset="1" stop-color="{T['pad'][1][1]}"/></linearGradient>
+      <radialGradient id="well" cx=".45" cy=".4" r=".6">{stops(T['well'])}</radialGradient>
+      <radialGradient id="bar" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".4" stop-color="{T['bar']}" stop-opacity=".8"/><stop offset="1" stop-color="{T['bar']}" stop-opacity="0"/></radialGradient>
+      <radialGradient id="wStick" cx=".4" cy=".3" r=".8"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".7" stop-color="#ECE6F6"/><stop offset="1" stop-color="#C9BCE0"/></radialGradient>
+      <radialGradient id="wDish" cx=".55" cy=".7" r=".85"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".7" stop-color="#E6DFF2"/><stop offset="1" stop-color="#C4B6DD"/></radialGradient>
       <clipPath id="body"><path d="{N_BODY}"/></clipPath>
+      <clipPath id="wings"><path d="{N_WING_L}"/><path d="{N_WING_R}"/></clipPath>
       <clipPath id="padClip"><path d="{N_PAD}"/></clipPath>
     </defs>
+    <ellipse cx="512" cy="720" rx="430" ry="90" fill="{T['rimglow'][0]}" opacity=".22" filter="url(#blur30)"/>
     <path d="{N_BODY}" fill="#000" opacity=".55" transform="translate(0 22)" filter="url(#blur18)"/>
     <path d="{N_BUMP_L}" fill="url(#wing)"/><path d="{N_BUMP_R}" fill="url(#wing)"/>
     {glow(N_BUMP_L, 3.5, .9)}{glow(N_BUMP_R, 3.5, .9)}
@@ -425,26 +486,44 @@ def neon_pad(theme):
     <path d="{N_BODY}" fill="url(#coreHi)"/>
     <g clip-path="url(#body)">
       <path d="{N_WING_L}" fill="url(#wing)"/><path d="{N_WING_R}" fill="url(#wing)"/>
-      {inner(N_BODY, 0, 10, '#000', .5, 10)}
+      {tint}
+      {inner(N_BODY, 0, 0, T['rimglow'][0], T['rimglow'][1], 26)}
+      {leaves}
+      {inner(N_BODY, 0, 10, '#000', .45, 10)}
       {inner(N_BODY, 0, -6, '#fff', .12, 6)}
-      {inner(N_BODY, 0, 0, '#8A3CFF', .5, 18)}
     </g>
     {glow(N_EDGE_L, 3.5, .9, clip='body')}{glow(N_EDGE_R, 3.5, .9, clip='body')}
     <path d="{N_PAD}" fill="url(#padN)"/>
-    <g clip-path="url(#padClip)">{inner(N_PAD, 0, 8, '#000', .6, 8)}</g>
-    <g clip-path="url(#padClip)">{palm(470, 396, 168, -16, theme['palm'], theme['palm_op'])}{palm(552, 396, 142, 14, theme['palm'], theme['palm_op'])}</g>
+    <g clip-path="url(#padClip)">{inner(N_PAD, 0, 8, '#000', .35, 8)}</g>
+    <g clip-path="url(#padClip)">{palm(470, 396, 168, -16, T['palm'], T['palm_op'])}{palm(552, 396, 142, 14, T['palm'], T['palm_op'])}</g>
     {glow(N_PAD, 3, .85)}
     <ellipse cx="512" cy="404" rx="120" ry="9" fill="url(#bar)"/>
     {dots}
     {wells}
-    {sc(350, 500, 1.18, stick(350, 500))}{sc(674, 500, 1.18, stick(674, 500))}
-    <circle cx="512" cy="505" r="19" fill="url(#btn)"/><circle cx="512" cy="505" r="19" fill="none" stroke="#9FE3FF" stroke-width="2.5" opacity=".8" filter="url(#symGlow)"/>
-    <rect x="486" y="552" width="52" height="12" rx="6" fill="url(#btn)" stroke="#C9A2FF" stroke-opacity=".7" stroke-width="2"/>
-    <rect x="266" y="236" width="18" height="40" rx="9" fill="url(#btn)" stroke="#8FE6FF" stroke-opacity=".6" stroke-width="2"/>
-    <rect x="740" y="236" width="18" height="40" rx="9" fill="url(#btn)" stroke="#8FE6FF" stroke-opacity=".6" stroke-width="2"/>
+    {sticks}
+    <circle cx="512" cy="505" r="19" fill="url(#btn)"/><circle cx="512" cy="505" r="19" fill="none" stroke="{T['ring']}" stroke-width="2.5" opacity=".8" filter="url(#symGlow)"/>
+    <rect x="486" y="552" width="52" height="12" rx="6" fill="url(#btn)" stroke="{T['pill']}" stroke-opacity=".7" stroke-width="2"/>
+    <rect x="266" y="236" width="18" height="40" rx="9" fill="url(#btn)" stroke="{T['ring']}" stroke-opacity=".6" stroke-width="2"/>
+    <rect x="740" y="236" width="18" height="40" rx="9" fill="url(#btn)" stroke="{T['ring']}" stroke-opacity=".6" stroke-width="2"/>
     {sc(196, 370, 1.3, dpad(196, 370, sym))}
     {faces}
     {glow(N_BODY, 4.5, 1)}'''
+
+
+def sunset_background():
+    """Dusk: dark purple sky, orange glow at the horizon, palm silhouettes."""
+    sky = [(0, '#1A1238'), (.1, '#3A1A62'), (.2, '#8A3A92'), (.27, '#E0688A'), (.32, '#F59A5E'), (.4, '#7A2A6A'),
+           (.55, '#2A1236'), (1, '#0C0712')]
+    def tree(x, y, h, lean, op):
+        tx, ty = x + lean, y - h
+        trunk = (f'<path d="M{x - 16} {y} Q{x + lean * .1 - 10} {y - h * .55} {tx - 6} {ty} L{tx + 6} {ty} '
+                 f'Q{x + lean * .1 + 10} {y - h * .55} {x + 16} {y} Z" fill="#0F0819"/>')
+        fr = ''.join(frond(tx, ty, a, h * .3, c, '#0F0819', 1)
+                     for a, c in ((-170, .25), (-145, .2), (-115, .15), (-65, -.15), (-35, -.2), (-10, -.25), (150, -.3), (30, .3)))
+        return f'<g opacity="{op}">{trunk}{fr}</g>'
+    trees = ''.join(tree(*a) for a in ((-20, 1060, 860, 70, .95), (1044, 1060, 880, -70, .95)))
+    return f'''<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">{stops(sky)}</linearGradient>
+    <g id="skyArt"><rect width="1024" height="1024" fill="url(#sky)"/>{trees}</g>'''
 
 
 def neon_layer():
@@ -479,10 +558,10 @@ def make_neon(theme, sky):
     defs_extra = f'''<linearGradient id="neon" gradientUnits="userSpaceOnUse" x1="80" y1="80" x2="920" y2="660">
       <stop offset="0" stop-color="#4FE3FF"/><stop offset=".45" stop-color="#4E8BFF"/><stop offset="1" stop-color="#B24DFF"/></linearGradient>
     <filter id="neonBlur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>
-    <linearGradient id="neonText" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6FE9FF"/><stop offset=".5" stop-color="#E9DDFF"/><stop offset="1" stop-color="#FF8BEF"/></linearGradient>
+    <linearGradient id="neonText" x1="0" y1="0" x2="1" y2="0">{stops(theme.get('text', [(0, '#6FE9FF'), (.5, '#E9DDFF'), (1, '#FF8BEF')]))}</linearGradient>
     <filter id="leafBlur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter>
     <filter id="sparkle" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-    {background(sky)}'''
+    {sunset_background() if sky == 'sunset' else background(sky)}'''
     svg = svg.replace('  </defs>', '    ' + defs_extra + '\n  </defs>', 1)
     svg = svg.replace('<rect width="1024" height="1024" fill="url(#bg)"/>', '<use href="#skyArt"/>', 1)
     # the controller fills the icon; grips run to the bottom edge
@@ -506,10 +585,21 @@ NEON = dict(BLACK, shell=[(0, '#241D38'), (0.5, '#16122A'), (1, '#0B0918')], pad
 NIGHT = [(0, '#6A2BC8'), (.5, '#3A2AAE'), (1, '#22186E')]
 DUSK = [(0, '#A0309E'), (.5, '#5E1F96'), (1, '#2C1260')]
 
+PURPLE = dict(edge=[(0, '#D2A8FF'), (.45, '#A35CFF'), (1, '#8A3CF0')], ring='#B57BFF', bar='#D9B8FF', pill='#B57BFF',
+              text=[(0, '#F3E8FF'), (.5, '#D3A8FF'), (1, '#A35CFF')])
+NOIRE = dict(NEON, **PURPLE, wing=('#17141E', '#0A090E'), core=[(0, '#221C2C'), (.6, '#15121B'), (1, '#0C0A10')],
+             core_hi=('#B57BFF', .12), rimglow=('#9A4DFF', .85), frond=('#050407', .95), tint=('#8A3CF0', .9),
+             pad=[(0, '#15121B'), (1, '#0A090E')], palm='#A35CFF', palm_op=1, sym='#B66BFF', btn=('#2A2433', '#0B0A10'),
+             well=[(0, '#0C0A10'), (.8, '#15121B'), (1, '#3A2258')])
+BLANCHE = dict(WHITE, **PURPLE, wing=('#FFFFFF', '#E7E2F1'), core=[(0, '#9A5CEB'), (.45, '#6E30C8'), (1, '#3C1484')],
+               core_hi=('#E2C8FF', .4), rimglow=('#8A3CF0', .3), frond=('#5B2696', .88),
+               pad=[(0, '#FFFFFF'), (1, '#ECE8F4')], palm='#7A3CC8', palm_op=1, sym='#A27ADB', light_stick=True,
+               well=[(0, '#3C1484'), (.8, '#5A24A8'), (1, '#8A4FE0')])
+
 VARIANTS = {
-    'icon': make_neon(NEON, NIGHT),          # neon, black controller (default)
-    'icon_sunset': make_neon(NEON, DUSK),    # warmer purple sky
-    'icon_dark': make_neon(dict(WHITE, wing=('#FFFFFF', '#C9C8DA'), palm='url(#neon)', palm_op=.9), NIGHT),     # neon, white controller
+    'icon': make_neon(NOIRE, 'sunset'),      # black controller, purple (default)
+    'icon_sunset': make_neon(NEON, NIGHT),   # blue neon
+    'icon_dark': make_neon(BLANCHE, 'sunset'),  # white controller, purple
 }
 
 

@@ -109,7 +109,7 @@ class AppSettings {
   /// App icon: 'light' (white controller), 'sunset' (black), 'dark' (night).
   String appIcon = 'light';
   static const appIcons = ['light', 'sunset', 'dark'];
-  static const appIconLabels = {'light': 'Néon', 'sunset': 'Néon rose', 'dark': 'Néon blanche'};
+  static const appIconLabels = {'light': 'Noire', 'sunset': 'Néon bleu', 'dark': 'Blanche'};
   bool audioEnabled = true;
   double volume = 1.0;
   int audioBufferMs = 60;
