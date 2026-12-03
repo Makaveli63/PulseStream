@@ -731,8 +731,17 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Game picked in "Joués récemment": backdrop until the app restarts.
+  GameInfo? _picked;
+  GameInfo? get pickedGame => _picked;
+  set pickedGame(GameInfo? g) {
+    _picked = g;
+    notifyListeners();
+  }
+
   /// Most recent game across consoles and the PSN account: home backdrop.
   GameInfo? get heroGame {
+    if (_picked?.bestImage != null) return _picked;
     final games =
         [
             ...consoles.map((c) => c.lastGame),

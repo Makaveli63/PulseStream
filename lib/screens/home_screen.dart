@@ -13,6 +13,7 @@ import '../services/game_art.dart';
 import '../ui/glass.dart';
 import '../widgets/stats_overlay.dart';
 import '../widgets/console_card.dart';
+import '../widgets/game_backdrop.dart';
 import 'logs_screen.dart';
 import 'consoles_screen.dart';
 import 'settings_screen.dart';
@@ -309,7 +310,13 @@ class _HomeScreenState extends State<HomeScreen> {
               _RecentGames(
                 games: state.recentGames,
                 columns: width > 1180 ? 8 : (width > 700 ? 6 : 4),
-                onTap: () => _play(_lastConsole()),
+                onTap: (g) {
+                  // the game becomes the backdrop of the connection screen;
+                  // Remote Play opens on the console's home, the game is
+                  // one press of ✕ away there
+                  state.pickedGame = g;
+                  _play(_lastConsole());
+                },
               ),
             ],
           ],
@@ -363,51 +370,119 @@ class _RecentGames extends StatelessWidget {
   const _RecentGames({required this.games, required this.columns, required this.onTap});
   final List<GameInfo> games;
   final int columns;
-  final VoidCallback onTap;
+  final ValueChanged<GameInfo> onTap;
+
+  static String? _ago(DateTime? t) {
+    if (t == null) return null;
+    final d = DateTime.now().difference(t);
+    if (d.inMinutes < 60) return 'À l\'instant';
+    if (d.inHours < 24) return 'Il y a ${d.inHours} h';
+    if (d.inDays == 1) return 'Hier';
+    if (d.inDays < 30) return 'Il y a ${d.inDays} jours';
+    if (d.inDays < 365) return 'Il y a ${d.inDays ~/ 30} mois';
+    return 'Il y a plus d\'un an';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final shown = games.take(columns * 3).toList();
-    return GlassPanel(
-      radius: 30,
-      padding: const EdgeInsets.all(10),
-      child: GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: EdgeInsets.zero,
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columns,
-          mainAxisSpacing: 8,
-          crossAxisSpacing: 8,
+    final shown = games.where((g) => g.coverUrl != null || g.bestImage != null).take(12).toList();
+    if (shown.isEmpty) return const SizedBox.shrink();
+    // card width: a few covers per screen width, bigger on large windows
+    final cardW = columns >= 8 ? 168.0 : (columns >= 6 ? 150.0 : 124.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+          child: Row(
+            children: [
+              Text('Joués récemment', style: G.title.copyWith(fontSize: 20)),
+              const Spacer(),
+              Text('Toucher pour jouer', style: G.caption),
+            ],
+          ),
         ),
-        itemCount: shown.length,
-        itemBuilder: (context, i) {
-          final g = shown[i];
-          return Pressable(
-            onTap: onTap,
-            child: Tooltip(
-              message: g.name,
-              child: ClipRSuperellipse(
-                borderRadius: BorderRadius.circular(16),
-                child: Image.network(
-                  g.coverUrl!,
-                  fit: BoxFit.cover,
-                  cacheWidth: 300,
-                  errorBuilder: (_, _, _) => ColoredBox(
-                    color: Colors.white.withValues(alpha: 0.08),
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Text(g.name, style: G.caption, textAlign: TextAlign.center, maxLines: 3),
+        SizedBox(
+          height: cardW + 62,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            itemCount: shown.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (context, i) {
+              final g = shown[i];
+              final sub = [_ago(g.playedAt), g.playTimeLabel].whereType<String>().join(' · ');
+              return SizedBox(
+                width: cardW,
+                child: Pressable(
+                  onTap: () => onTap(g),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: cardW,
+                        height: cardW,
+                        decoration: ShapeDecoration(
+                          shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(22)),
+                          shadows: const [BoxShadow(color: Color(0x66000000), blurRadius: 18, offset: Offset(0, 8))],
+                        ),
+                        child: ClipRSuperellipse(
+                          borderRadius: BorderRadius.circular(22),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ColoredBox(color: Colors.white.withValues(alpha: 0.08)),
+                              Image(
+                                image: ResizeImage.resizeIfNeeded(
+                                    (cardW * 2).round(), null, gameImageProvider(g.coverUrl ?? g.bestImage!)),
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Text(g.name, style: G.caption, textAlign: TextAlign.center, maxLines: 3),
+                                  ),
+                                ),
+                              ),
+                              if (i == 0)
+                                Positioned(
+                                  left: 8,
+                                  top: 8,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: ShapeDecoration(
+                                      shape: const StadiumBorder(),
+                                      color: Colors.black.withValues(alpha: 0.55),
+                                    ),
+                                    child: Text('Dernier joué', style: G.caption.copyWith(color: G.label, fontSize: 11)),
+                                  ),
+                                ),
+                              Positioned(
+                                right: 8,
+                                bottom: 8,
+                                child: Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: const ShapeDecoration(shape: CircleBorder(), color: G.accent),
+                                  child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 22),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      Text(g.name, style: G.body.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      if (sub.isNotEmpty)
+                        Text(sub, style: G.caption.copyWith(fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ],
                   ),
                 ),
-              ),
-            ),
-          );
-        },
-      ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
