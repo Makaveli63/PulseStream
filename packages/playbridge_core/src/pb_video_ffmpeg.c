@@ -11,6 +11,7 @@
 #include <libavutil/hwcontext.h>
 #include <libavutil/imgutils.h>
 #include <libswscale/swscale.h>
+#include <libavutil/opt.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,8 @@ typedef struct {
 	AVFrame *sw_frame;
 	AVPacket *pkt;
 	struct SwsContext *sws;
+	int sws_w, sws_h, sws_fmt;
+	AVFrame *rgba_frame;
 
 	uint8_t *back;
 	size_t back_cap;
@@ -256,6 +259,8 @@ void pb_video_stop(void)
 		sws_freeContext(v->sws);
 		v->sws = NULL;
 	}
+	if(v->rgba_frame)
+		av_frame_free(&v->rgba_frame);
 	free(v->back);
 	v->back = NULL;
 	v->back_cap = 0;
@@ -276,13 +281,46 @@ static void present_frame(PBVideo *v, AVFrame *src)
 		v->back = nb;
 		v->back_cap = needed;
 	}
-	v->sws = sws_getCachedContext(v->sws, w, h, (enum AVPixelFormat)src->format,
-			w, h, AV_PIX_FMT_RGBA, SWS_FAST_BILINEAR, NULL, NULL, NULL);
-	if(!v->sws)
+	if(!v->sws || v->sws_w != w || v->sws_h != h || v->sws_fmt != src->format)
+	{
+		// Colour conversion of a 1080p frame takes most of a core: split it
+		// over several threads (slice threading of sws_scale_frame).
+		if(v->sws)
+			sws_freeContext(v->sws);
+		v->sws = sws_alloc_context();
+		if(!v->sws)
+			return;
+		av_opt_set_int(v->sws, "srcw", w, 0);
+		av_opt_set_int(v->sws, "srch", h, 0);
+		av_opt_set_int(v->sws, "src_format", src->format, 0);
+		av_opt_set_int(v->sws, "dstw", w, 0);
+		av_opt_set_int(v->sws, "dsth", h, 0);
+		av_opt_set_int(v->sws, "dst_format", AV_PIX_FMT_RGBA, 0);
+		av_opt_set_int(v->sws, "sws_flags", SWS_FAST_BILINEAR, 0);
+		av_opt_set_int(v->sws, "threads", 0, 0); // one per core
+		if(sws_init_context(v->sws, NULL, NULL) < 0)
+		{
+			sws_freeContext(v->sws);
+			v->sws = NULL;
+			return;
+		}
+		v->sws_w = w;
+		v->sws_h = h;
+		v->sws_fmt = src->format;
+	}
+	if(!v->rgba_frame && !(v->rgba_frame = av_frame_alloc()))
 		return;
-	uint8_t *dst_data[4] = { v->back, NULL, NULL, NULL };
-	int dst_linesize[4] = { w * 4, 0, 0, 0 };
-	sws_scale(v->sws, (const uint8_t *const *)src->data, src->linesize, 0, h, dst_data, dst_linesize);
+	AVFrame *dst = v->rgba_frame;
+	av_frame_unref(dst);
+	dst->format = AV_PIX_FMT_RGBA;
+	dst->width = w;
+	dst->height = h;
+	dst->data[0] = v->back;
+	dst->linesize[0] = w * 4;
+	int sr = sws_scale_frame(v->sws, dst, src);
+	dst->data[0] = NULL;
+	if(sr < 0)
+		return;
 
 	chiaki_mutex_lock(&v->frame_mutex);
 	uint8_t *tmp = v->front;
