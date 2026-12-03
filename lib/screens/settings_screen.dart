@@ -11,6 +11,7 @@ import '../widgets/stats_overlay.dart';
 import '../util/bytes.dart';
 import '../widgets/psn_account_card.dart';
 import '../widgets/lens.dart';
+import 'consoles_screen.dart';
 import 'lens_preview_screen.dart';
 import 'remap_screen.dart';
 
@@ -78,6 +79,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return GlassPage(
       title: 'Réglages',
       children: [
+        GlassSection(
+          children: [
+            GlassRow(
+              icon: Icons.add_to_queue_rounded,
+              iconColor: G.accent,
+              title: 'Consoles',
+              subtitle: 'Ajouter une PS5 ou une PS4, consoles du compte PlayStation',
+              trailing: const Icon(Icons.chevron_right_rounded, color: G.tertiary),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ConsolesScreen())),
+            ),
+          ],
+        ),
         GlassSection(
           header: 'Vidéo',
           footer:

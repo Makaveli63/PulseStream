@@ -32,6 +32,7 @@ class AppState extends ChangeNotifier {
   static const _kPsnApp = 'psn_app_v1';
   static const _kPsnDuid = 'psn_duid_v1';
   static const _kData = 'data_usage_v1';
+  static const _kRecent = 'recent_games_v1';
 
   final core = PulseStreamCore.instance;
   late SharedPreferences _prefs;
@@ -111,6 +112,11 @@ class AppState extends ChangeNotifier {
 
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
+    try {
+      recentGames = (jsonDecode(_prefs.getString(_kRecent) ?? '[]') as List)
+          .map((e) => GameInfo.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {}
     final raw = _prefs.getString(_kConsoles);
     if (raw != null) {
       try {
@@ -358,10 +364,21 @@ class AppState extends ChangeNotifier {
     await saveConsoles();
   }
 
+  /// Recently played games of the PSN account (home screen grid).
+  List<GameInfo> recentGames = [];
+
   Future<void> _refreshAccountGame() async {
     try {
       final token = await _psnAppAccessToken();
       if (token == null) return;
+      try {
+        final recent = await GameArt.recentOnAccount(token);
+        if (recent.isNotEmpty) {
+          recentGames = recent;
+          await _prefs.setString(_kRecent, jsonEncode(recent.map((g) => g.toJson()).toList()));
+          notifyListeners();
+        }
+      } catch (_) {}
       final g = await GameArt.lastPlayedOnAccount(token);
       if (g != null) {
         accountLastGame = g;

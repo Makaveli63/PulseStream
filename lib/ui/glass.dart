@@ -834,6 +834,7 @@ class GlassPage extends StatelessWidget {
           CustomScrollView(
             slivers: [
               SliverToBoxAdapter(child: SizedBox(height: top + 74)),
+              if (title.isNotEmpty || subtitle != null)
               SliverToBoxAdapter(
                 child: Center(
                   child: ConstrainedBox(

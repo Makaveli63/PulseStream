@@ -7,12 +7,12 @@ import 'package:quick_actions/quick_actions.dart';
 
 import '../models/console.dart';
 import '../services/app_state.dart';
+import '../services/game_art.dart';
 import '../ui/glass.dart';
 import '../widgets/stats_overlay.dart';
 import '../widgets/console_card.dart';
-import '../widgets/psn_account_card.dart';
 import 'logs_screen.dart';
-import 'register_screen.dart';
+import 'consoles_screen.dart';
 import 'settings_screen.dart';
 import 'stream_screen.dart';
 
@@ -210,7 +210,6 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, _) {
         final width = MediaQuery.sizeOf(context).width;
         final columns = width > 1180 ? 3 : (width > 700 ? 2 : 1);
-        final unpaired = state.unpairedHosts;
         final n = state.consoles.length;
 
         if (state.initError != null) {
@@ -227,10 +226,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
 
         return GlassPage(
-          title: 'Consoles',
-          subtitle: n == 0
-              ? 'Jouez à votre PS5 ou PS4 sur cet appareil'
-              : '$n console${n > 1 ? 's' : ''} appairée${n > 1 ? 's' : ''}',
+          title: '',
           showBack: false,
           maxWidth: 1240,
           actions: [
@@ -245,19 +241,20 @@ class _HomeScreenState extends State<HomeScreen> {
               onTap: () => _push(const SettingsScreen()),
             ),
           ],
-          floating: GlassButton(
-            label: 'Ajouter une console',
-            icon: Icons.add_rounded,
-            prominent: true,
-            height: 56,
-            onTap: () => _push(const RegisterScreen()),
-          ),
           children: [
-            const _DataBanner(),
-            const SizedBox(height: 18),
-            if (n == 0)
-              const _EmptyState()
-            else
+            if (n == 0) ...[
+              const _EmptyState(),
+              const SizedBox(height: 16),
+              Center(
+                child: GlassButton(
+                  label: 'Ajouter une console',
+                  icon: Icons.add_rounded,
+                  prominent: true,
+                  height: 54,
+                  onTap: () => _push(const ConsolesScreen()),
+                ),
+              ),
+            ] else
               GridView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -280,76 +277,76 @@ class _HomeScreenState extends State<HomeScreen> {
                   );
                 },
               ),
-            const SizedBox(height: 30),
-            if (!state.psnSignedIn) ...[
-              PsnAccountCard(onChanged: state.refreshPsnDevices),
-              const SizedBox(height: 26),
-            ] else if (state.unpairedPsnDevices.isNotEmpty || state.psnDevicesLoading || state.psnDevicesError != null)
-              GlassSection(
-                header: 'Sur votre compte PlayStation',
-                footer:
-                    state.psnDevicesError ??
-                    'Jouez depuis n\'importe où, sans code ni configuration : la console est appairée automatiquement.',
-                children: [
-                  if (state.psnDevicesLoading && state.psnDevices.isEmpty)
-                    const GlassRow(
-                      icon: Icons.cloud_sync_rounded,
-                      iconColor: G.grey,
-                      title: 'Récupération de vos consoles…',
-                      trailing: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: G.secondary),
-                      ),
-                    ),
-                  for (final d in state.unpairedPsnDevices)
-                    GlassRow(
-                      icon: Icons.public_rounded,
-                      iconColor: d.ps5 ? G.accent : const Color(0xFF5E5CE6),
-                      title: d.name,
-                      subtitle: d.remotePlayEnabled
-                          ? '${d.ps5 ? 'PS5' : 'PS4'} · via Internet'
-                          : '${d.ps5 ? 'PS5' : 'PS4'} · Lecture à distance désactivée sur la console',
-                      trailing: GlassButton(
-                        label: 'Jouer',
-                        icon: Icons.play_arrow_rounded,
-                        prominent: true,
-                        height: 40,
-                        onTap: d.remotePlayEnabled ? () => _stream(StreamScreen(psnDevice: d)) : null,
-                      ),
-                    ),
-                ],
+            if (n > 0 && state.recentGames.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              _RecentGames(
+                games: state.recentGames,
+                columns: width > 1180 ? 8 : (width > 700 ? 6 : 4),
+                onTap: () => _play(_lastConsole()),
               ),
-            GlassSection(
-              header: 'Sur votre réseau',
-              footer: unpaired.isEmpty
-                  ? 'Recherche des consoles allumées ou en mode repos…'
-                  : 'Touchez une console pour l\'appairer avec cet appareil.',
-              children: [
-                if (unpaired.isEmpty)
-                  const GlassRow(
-                    icon: Icons.wifi_find_rounded,
-                    iconColor: G.grey,
-                    title: 'Aucune nouvelle console détectée',
-                  )
-                else
-                  for (final h in unpaired)
-                    GlassRow(
-                      icon: Icons.sports_esports_rounded,
-                      iconColor: h.ps5 ? G.accent : const Color(0xFF5E5CE6),
-                      title: h.name,
-                      subtitle: '${h.ps5 ? 'PS5' : 'PS4'} • ${h.address}',
-                      trailing: StatusPill(
-                        label: h.isReady ? 'Allumée' : 'En veille',
-                        color: h.isReady ? G.green : G.orange,
-                      ),
-                      onTap: () => _push(RegisterScreen(host: h)),
-                    ),
-              ],
-            ),
+            ],
           ],
         );
       },
+    );
+  }
+
+  RegisteredConsole _lastConsole() {
+    final mac = state.settings.lastConsoleMac;
+    return state.consoles.where((c) => c.mac == mac).firstOrNull ?? state.consoles.first;
+  }
+}
+
+/// Recently played games of the PSN account, under the console card.
+class _RecentGames extends StatelessWidget {
+  const _RecentGames({required this.games, required this.columns, required this.onTap});
+  final List<GameInfo> games;
+  final int columns;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = games.take(columns * 3).toList();
+    return GlassPanel(
+      radius: 30,
+      padding: const EdgeInsets.all(10),
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+        ),
+        itemCount: shown.length,
+        itemBuilder: (context, i) {
+          final g = shown[i];
+          return Pressable(
+            onTap: onTap,
+            child: Tooltip(
+              message: g.name,
+              child: ClipRSuperellipse(
+                borderRadius: BorderRadius.circular(16),
+                child: Image.network(
+                  g.coverUrl!,
+                  fit: BoxFit.cover,
+                  cacheWidth: 300,
+                  errorBuilder: (_, _, _) => ColoredBox(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Text(g.name, style: G.caption, textAlign: TextAlign.center, maxLines: 3),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -388,50 +385,4 @@ class _EmptyState extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// Data used this month (estimate), in place of the old tips banner.
-class _DataBanner extends StatelessWidget {
-  const _DataBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    final state = AppState.instance;
-    final u = state.dataUsageThisMonth;
-    final limitGb = state.settings.dataLimitGb;
-    final total = u.mobile + u.other;
-    final pct = limitGb > 0 ? (u.mobile / (limitGb * 1e9) * 100).round() : null;
-    final warn = pct != null && pct >= 80;
-    return GlassPanel(
-      radius: 22,
-      shadow: false,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-      child: Row(
-        children: [
-          Icon(Icons.data_usage_rounded, color: warn ? G.orange : G.green, size: 24),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Données ce mois-ci · ${StatsOverlay.formatData(total)}',
-                  style: G.callout.copyWith(color: G.label, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${StatsOverlay.formatData(u.mobile)} en données mobiles'
-                  '${pct != null ? ' · $pct % de la limite ($limitGb Go)' : ''}'
-                  ' · ${StatsOverlay.formatData(u.other)} en wifi',
-                  style: G.caption.copyWith(color: warn ? G.orange : G.secondary, fontWeight: FontWeight.w400),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

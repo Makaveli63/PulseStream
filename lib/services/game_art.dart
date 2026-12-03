@@ -211,4 +211,33 @@ abstract final class GameArt {
     final base = GameInfo(titleId: id, name: t['name'] as String? ?? '', coverUrl: t['imageUrl'] as String?);
     return (full ?? base).copyWith(playedAt: played);
   }
+
+  /// Recently played games of the PSN account (newest first), with their
+  /// square cover art: the home screen's "Derniers jeux" grid.
+  static Future<List<GameInfo>> recentOnAccount(String mobileToken, {int limit = 12}) async {
+    final j = await _getJson(
+      Uri.parse(
+        'https://m.np.playstation.com/api/gamelist/v2/users/me/titles'
+        '?categories=ps4_game,ps5_native_game&limit=$limit&offset=0',
+      ),
+      bearer: mobileToken,
+    );
+    final titles = j is Map ? j['titles'] : null;
+    if (titles is! List) return const [];
+    final out = <GameInfo>[];
+    final seen = <String>{};
+    for (final t in titles.whereType<Map>()) {
+      final id = _bareTitleId(t['titleId'] as String? ?? '');
+      final name = t['name'] as String? ?? '';
+      final cover = t['imageUrl'] as String?;
+      if (cover == null || cover.isEmpty || !seen.add(name.isEmpty ? id : name)) continue;
+      out.add(GameInfo(
+        titleId: id,
+        name: name,
+        coverUrl: cover,
+        playedAt: DateTime.tryParse(t['lastPlayedDateTime'] as String? ?? ''),
+      ));
+    }
+    return out;
+  }
 }
