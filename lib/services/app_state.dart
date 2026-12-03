@@ -90,8 +90,8 @@ class AppState extends ChangeNotifier {
       _padEvents.add((e.get<bool>('connected') ?? false, name));
       notifyListeners();
     });
-    // Android: poll the input devices (cheap) to follow Bluetooth pads.
-    if (Platform.isAndroid) {
+    // Phones: poll the connected pads (cheap) to follow Bluetooth pads.
+    if (Platform.isAndroid || Platform.isIOS) {
       Future<void> poll() async {
         final names = await core.connectedGamepads();
         final before = gamepads.values.toSet();

@@ -597,11 +597,14 @@ bool draw_shader(ID3D11Texture2D *src, const D3D11_TEXTURE2D_DESC &sd, int index
 		g_ctx->VSSetConstantBuffers(0, 1, &g_sh.cb);
 		g_ctx->PSSetShader(ps, nullptr, 0);
 		g_ctx->PSSetConstantBuffers(0, 1, &g_sh.cb);
-		g_ctx->PSSetShaderResources(0, nviews, views);
+		// The FSR passes' single texture may be put on any of the first
+		// slots by the compiler (texY/texC reserve t0/t1): bind it on all.
+		ID3D11ShaderResourceView *bind[3] = { views[0], nviews > 1 ? views[1] : views[0], views[0] };
+		g_ctx->PSSetShaderResources(0, 3, bind);
 		g_ctx->PSSetSamplers(0, 1, &g_sh.smp);
 		g_ctx->Draw(3, 0);
-		ID3D11ShaderResourceView *none[2] = { nullptr, nullptr };
-		g_ctx->PSSetShaderResources(0, 2, none);
+		ID3D11ShaderResourceView *none[3] = { nullptr, nullptr, nullptr };
+		g_ctx->PSSetShaderResources(0, 3, none);
 		ID3D11RenderTargetView *no_rtv = nullptr;
 		g_ctx->OMSetRenderTargets(1, &no_rtv, nullptr);
 	};
