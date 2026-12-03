@@ -20,43 +20,6 @@ env:
   CHIAKI_SUBMODULES: third-party/nanopb third-party/jerasure third-party/gf-complete third-party/curl
 
 jobs:
-  linux:
-    name: Linux x64
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: true
-
-      - name: chiaki-ng submodules
-        run: git -C packages/playbridge_core/src/chiaki-ng submodule update --init --depth 1 $CHIAKI_SUBMODULES
-
-      - name: System dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build clang cmake pkg-config libgtk-3-dev \
-            libssl-dev libjson-c-dev libminiupnpc-dev libevent-dev libopus-dev libsdl2-dev \
-            libavcodec-dev libavutil-dev libswscale-dev protobuf-compiler python3-protobuf
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-
-      - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
-      - run: flutter build linux --release
-
-      - name: Package
-        run: tar -C build/linux/x64/release/bundle -czf PulseStream-linux-x64.tar.gz .
-
-      - uses: actions/upload-artifact@v5
-        with:
-          name: PulseStream-linux-x64
-          path: PulseStream-linux-x64.tar.gz
-
   android:
     name: Android APK
     runs-on: ubuntu-24.04
@@ -245,7 +208,7 @@ jobs:
     if: >-
       !cancelled() && needs.android.result == 'success' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [linux, android, windows, ios]
+    needs: [android, windows, ios]
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
@@ -265,7 +228,6 @@ jobs:
 
           - **Android** : PulseStream.apk (autorisez l'installation d'applications inconnues)
           - **Windows** : PulseStream-windows-x64.zip (décompressez puis lancez PulseStream.exe)
-          - **Linux** : PulseStream-linux-x64.tar.gz
           - **iPhone / iPad** : PulseStream.ipa (non signée : installez-la avec AltStore ou Sideloadly)"
 
       - uses: softprops/action-gh-release@v2
