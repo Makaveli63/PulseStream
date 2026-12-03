@@ -222,7 +222,7 @@ class _StreamScreenState extends State<StreamScreen> {
       }
       // Mobile data (4G/5G): cap resolution/bitrate like Asobi away from home.
       final onMobile = s.mobileProfile && await core.isMobileData();
-      var res = onMobile && s.resolution.height > 720 ? Resolution.p720 : s.resolution;
+      var res = onMobile && s.resolution.height > s.mobileResolution.height ? s.mobileResolution : s.resolution;
       var bitrate = onMobile ? s.mobileBitrateKbps : s.bitrateKbps;
       if (_viaPsn) {
         // Over the Internet a lighter stream avoids lost packets (stutter,

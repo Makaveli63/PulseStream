@@ -50,6 +50,10 @@ class AppSettings {
     s.superRes = j['super_res'] as int? ?? 0;
     s.hdr = j['hdr'] as bool? ?? false;
     s.mobileProfile = j['mobile_profile'] as bool? ?? true;
+    s.mobileResolution = Resolution.values.firstWhere(
+      (r) => r.name == j['mobile_resolution'],
+      orElse: () => Resolution.p720,
+    );
     s.mobileBitrateKbps = j['mobile_bitrate'] as int? ?? 8000;
     s.dataLimitGb = j['data_limit_gb'] as int? ?? 0;
     s.internetResolution = Resolution.values.firstWhere((r) => r.name == j['internet_resolution'], orElse: () => Resolution.p720);
@@ -135,6 +139,8 @@ class AppSettings {
   /// On mobile data (4G/5G, metered network): cap the stream to save data and
   /// keep it smooth, like Asobi away from home.
   bool mobileProfile = true;
+  /// Highest resolution on 4G/5G with the mobile profile.
+  Resolution mobileResolution = Resolution.p720;
   int mobileBitrateKbps = 8000;
   /// Monthly mobile data allowance for PulseStream, in GB (0 = no limit).
   /// Warns at 80 % / 100 % and lowers the quality past 80 %.
@@ -248,6 +254,7 @@ class AppSettings {
     'super_res': superRes,
     'hdr': hdr,
     'mobile_profile': mobileProfile,
+    'mobile_resolution': mobileResolution.name,
     'mobile_bitrate': mobileBitrateKbps,
     'data_limit_gb': dataLimitGb,
     'internet_resolution': internetResolution.name,

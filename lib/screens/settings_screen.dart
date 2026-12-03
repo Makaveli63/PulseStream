@@ -169,9 +169,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               icon: Icons.signal_cellular_alt_rounded,
               iconColor: G.green,
               title: 'Profil données mobiles',
-              subtitle: 'En 4G/5G : 720p max et ${(s.mobileBitrateKbps / 1000).toStringAsFixed(0)} Mbps',
+              subtitle: 'En 4G/5G : ${s.mobileResolution.label} max et ${(s.mobileBitrateKbps / 1000).toStringAsFixed(0)} Mbps '
+                  '(≈ ${(s.mobileBitrateKbps * 0.45 / 1000).toStringAsFixed(1).replaceAll('.', ',')} Go/h)',
               trailing: GlassSwitch(value: s.mobileProfile, onChanged: (v) => _update(() => s.mobileProfile = v)),
             ),
+            if (s.mobileProfile)
+              _segmentRow<Resolution>('Résolution en 4G/5G', s.mobileResolution,
+                  const [Resolution.p540, Resolution.p720, Resolution.p1080], (r) => r.label,
+                  (r) => _update(() => s.mobileResolution = r)),
             if (s.mobileProfile)
               GlassSlider(
                 min: 2000,
@@ -206,8 +211,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     '${StatsOverlay.formatData(u.mobile)} en données mobiles'
                     '${s.dataLimitGb > 0 ? ' (${(u.mobile / (s.dataLimitGb * 1e9) * 100).round()} % de la limite)' : ''}'
                     ' · estimation',
-                trailing: GlassButton(
-                  label: 'Remettre à zéro',
+                trailing: GlassIconButton(
+                  icon: Icons.restart_alt_rounded,
+                  size: 40,
+                  tooltip: 'Remettre à zéro',
                   onTap: () => setState(AppState.instance.resetDataUsage),
                 ),
               );
