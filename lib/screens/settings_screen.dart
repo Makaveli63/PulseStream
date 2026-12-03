@@ -583,6 +583,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         GlassSection(
+          header: 'Apparence',
+          children: [
+            _segmentRow<int>(
+              'Fond d\'accueil',
+              s.homeStyle,
+              const [0, 1, 2],
+              (v) => AppSettings.homeStyleLabels[v],
+              (v) => _update(() {
+                s.homeStyle = v;
+                G.background.value = v;
+              }),
+              subtitle: 'Animé : couleurs et jaquette du dernier jeu en mouvement lent. '
+                  'Classique : fond sombre uni, sans jaquette.',
+            ),
+          ],
+        ),
+        GlassSection(
           header: 'Icône de l\'application',
           footer: Platform.isIOS
               ? 'iPhone : une confirmation s\'affiche au changement.'
@@ -636,7 +653,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 iconColor: const Color(0xFFBF5AF2),
                 title: 'Effets visuels avancés',
                 subtitle:
-                    'Flou en temps réel et fond animé. Plus beau, mais plus gourmand. Effet au prochain lancement.',
+                    'Flou en temps réel derrière le verre. Plus beau, mais plus gourmand. Effet au prochain lancement.',
                 trailing: GlassSwitch(value: s.fullEffects, onChanged: (v) => _update(() => s.fullEffects = v)),
               ),
             GlassRow(

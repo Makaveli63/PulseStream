@@ -43,6 +43,7 @@ class AppSettings {
     s.audioBufferMs = j['audio_buffer'] as int? ?? 60;
     s.spatialAudio = j['spatial_audio'] as bool? ?? true;
     s.backgroundMinutes = j['background_minutes'] as int? ?? 5;
+    s.homeStyle = j['home_style'] as int? ?? 0;
     s.touchControls = j['touch_controls'] as bool?;
     s.touchOpacity = (j['touch_opacity'] as num?)?.toDouble() ?? 0.55;
     s.rumble = j['rumble'] as bool? ?? true;
@@ -130,6 +131,11 @@ class AppSettings {
   /// Android: minutes the session stays alive in the background (0 = off).
   int backgroundMinutes = 5;
   static const backgroundChoices = [0, 1, 3, 5, 10, 15, 30];
+
+  /// Home background: 0 animated (drifting aurora + moving artwork),
+  /// 1 still, 2 classic (plain dark, no artwork).
+  int homeStyle = 0;
+  static const homeStyleLabels = ['Animé', 'Statique', 'Classique'];
 
   /// null = automatic (on for phones/tablets, off on desktop)
   bool? touchControls;
@@ -285,6 +291,7 @@ class AppSettings {
     'audio_buffer': audioBufferMs,
     'spatial_audio': spatialAudio,
     'background_minutes': backgroundMinutes,
+    'home_style': homeStyle,
     'touch_controls': touchControls,
     'touch_opacity': touchOpacity,
     'rumble': rumble,

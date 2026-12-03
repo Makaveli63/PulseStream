@@ -237,6 +237,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
       if (line != null) state.logs.add(LogLine(3, line));
     }
     await core.setKeepScreenOn(true);
+    G.backgroundPaused.value = true;
     if (_keepAliveWanted) {
       // started while visible: Android 12+ refuses it from the background
       await core.requestNotifications();
@@ -252,6 +253,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     GamepadNav.paused = false;
     if (state.isMobile) await core.setGamepadCapture(true); // menus: navigation with the pad
     await core.setKeepScreenOn(false);
+    G.backgroundPaused.value = false;
     if (_fullscreen) await core.setFullscreen(false);
     if (state.isMobile) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);

@@ -50,7 +50,8 @@ class GameImage extends StatelessWidget {
 }
 
 /// Full-screen blurred artwork of the most recent game, behind the glass
-/// (like a console's home screen).
+/// (like a console's home screen). Animated style: the artwork drifts and
+/// breathes slowly; classic style: no artwork.
 class HeroBackdrop extends StatelessWidget {
   const HeroBackdrop({super.key});
 
@@ -58,9 +59,9 @@ class HeroBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppState.instance;
     return ListenableBuilder(
-      listenable: state,
+      listenable: Listenable.merge([state, G.background]),
       builder: (context, _) {
-        final url = state.heroGame?.bestImage;
+        final url = G.background.value == 2 ? null : state.heroGame?.bestImage;
         return IgnorePointer(
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 900),
@@ -70,7 +71,7 @@ class HeroBackdrop extends StatelessWidget {
                     key: ValueKey(url),
                     fit: StackFit.expand,
                     children: [
-                      Transform.scale(scale: 1.15, child: GameImage(url: url, blur: 36, opacity: 0.55)),
+                      _Drift(child: GameImage(url: url, blur: 36, opacity: 0.55)),
                       const DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
@@ -85,6 +86,65 @@ class HeroBackdrop extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Slow "Ken Burns" movement of the artwork (animated style only, paused
+/// during a game).
+class _Drift extends StatefulWidget {
+  const _Drift({required this.child});
+  final Widget child;
+
+  @override
+  State<_Drift> createState() => _DriftState();
+}
+
+class _DriftState extends State<_Drift> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 28));
+
+  @override
+  void initState() {
+    super.initState();
+    G.background.addListener(_sync);
+    G.backgroundPaused.addListener(_sync);
+    _sync();
+  }
+
+  void _sync() {
+    final run = G.background.value == 0 && !G.backgroundPaused.value;
+    if (run && !_c.isAnimating) {
+      _c.repeat(reverse: true);
+    } else if (!run && _c.isAnimating) {
+      _c.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    G.background.removeListener(_sync);
+    G.backgroundPaused.removeListener(_sync);
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _c,
+        child: widget.child,
+        builder: (context, child) {
+          final t = Curves.easeInOutSine.transform(_c.value);
+          return Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.identity()
+              ..translateByDouble(-30 + 60 * t, -14 + 28 * t, 0, 1)
+              ..scaleByDouble(1.15 + 0.08 * t, 1.15 + 0.08 * t, 1, 1),
+            child: child,
+          );
+        },
+      ),
     );
   }
 }

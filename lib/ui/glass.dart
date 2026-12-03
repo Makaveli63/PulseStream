@@ -35,6 +35,13 @@ abstract final class G {
   /// background. Live blur re-renders every glass surface each frame, which
   /// is far too heavy for mobile GPUs.
   static bool lite = Platform.isAndroid || Platform.isIOS;
+
+  /// Home background style (AppSettings.homeStyle): 0 animated, 1 still, 2 classic.
+  static final background = ValueNotifier<int>(0);
+
+  /// True while a game is streamed: the background is hidden behind the
+  /// video, so it stops moving (no GPU work for nothing).
+  static final backgroundPaused = ValueNotifier<bool>(false);
   static const font = 'Inter';
 
   static TextStyle largeTitle = const TextStyle(
@@ -109,24 +116,39 @@ class _AuroraBackgroundState extends State<AuroraBackground> with SingleTickerPr
   @override
   void initState() {
     super.initState();
-    if (!G.lite) _c.repeat(); // still wallpaper in performance mode
+    G.background.addListener(_sync);
+    G.backgroundPaused.addListener(_sync);
+    _sync();
+  }
+
+  void _sync() {
+    final run = G.background.value == 0 && !G.backgroundPaused.value;
+    if (run && !_c.isAnimating) {
+      _c.repeat();
+    } else if (!run && _c.isAnimating) {
+      _c.stop();
+    }
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    G.background.removeListener(_sync);
+    G.backgroundPaused.removeListener(_sync);
     _c.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final classic = G.background.value == 2;
     return Stack(
       fit: StackFit.expand,
       children: [
         RepaintBoundary(
           child: AnimatedBuilder(
             animation: _c,
-            builder: (context, _) => CustomPaint(painter: _AuroraPainter(_c.value)),
+            builder: (context, _) => CustomPaint(painter: _AuroraPainter(_c.value, classic: classic)),
           ),
         ),
         if (widget.child != null) widget.child!,
@@ -136,8 +158,9 @@ class _AuroraBackgroundState extends State<AuroraBackground> with SingleTickerPr
 }
 
 class _AuroraPainter extends CustomPainter {
-  _AuroraPainter(this.t);
+  _AuroraPainter(this.t, {this.classic = false});
   final double t;
+  final bool classic;
 
   static const _blobs = [
     (Color(0xFF1E4BFF), 0.18, 0.15, 0.75),
@@ -151,7 +174,19 @@ class _AuroraPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = G.bg);
     final d = math.max(size.width, size.height);
-    for (var i = 0; i < _blobs.length; i++) {
+    if (classic) {
+      // classic: one faint blue glow from the top, nothing moving
+      final c = Offset(size.width * 0.5, -size.height * 0.15);
+      canvas.drawRect(
+        Offset.zero & size,
+        Paint()
+          ..shader = ui.Gradient.radial(c, d * 0.8, [
+            const Color(0xFF1E4BFF).withAlpha(70),
+            const Color(0xFF1E4BFF).withAlpha(0),
+          ]),
+      );
+    }
+    for (var i = 0; i < (classic ? 0 : _blobs.length); i++) {
       final (color, bx, by, r) = _blobs[i];
       final a = 2 * math.pi * (t + i / _blobs.length);
       final c = Offset(size.width * (bx + 0.08 * math.sin(a)), size.height * (by + 0.08 * math.cos(a * 1.3)));
@@ -181,7 +216,7 @@ class _AuroraPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_AuroraPainter old) => old.t != t;
+  bool shouldRepaint(_AuroraPainter old) => old.t != t || old.classic != classic;
 }
 
 // ---------------------------------------------------------------------------

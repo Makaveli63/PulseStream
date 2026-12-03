@@ -148,6 +148,7 @@ class AppState extends ChangeNotifier {
     if (Platform.isWindows || Platform.isLinux) core.setAppIcon(settings.appIcon);
 
     if (isMobile) G.lite = !settings.fullEffects;
+    G.background.value = settings.homeStyle;
 
     final rawPsn = _prefs.getString(_kPsn);
     if (rawPsn != null) {
