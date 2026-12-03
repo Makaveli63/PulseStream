@@ -155,7 +155,12 @@ class _StreamScreenState extends State<StreamScreen> {
     }
     final program = _srProgram;
     if (_superRes > 0 && program != null) {
-      final shader = program.fragmentShader()..setFloat(2, AppSettings.superResStrength[_superRes]);
+      final src = _currentRes;
+      final shader = program.fragmentShader()
+        ..setFloat(2, AppSettings.superResStrength[_superRes])
+        // stream size: the shader rebuilds the picture from its own pixels
+        ..setFloat(3, (src?.width ?? 0).toDouble())
+        ..setFloat(4, (src?.height ?? 0).toDouble());
       v = ImageFiltered(imageFilter: ui.ImageFilter.shader(shader), child: v);
     }
     return v;
