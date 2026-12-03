@@ -242,6 +242,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
           children: [
+            const _DataBanner(),
+            const SizedBox(height: 18),
             if (n == 0) ...[
               const _EmptyState(),
               const SizedBox(height: 16),
@@ -385,4 +387,50 @@ class _EmptyState extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Data used this month (estimate), in place of the old tips banner.
+class _DataBanner extends StatelessWidget {
+  const _DataBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppState.instance;
+    final u = state.dataUsageThisMonth;
+    final limitGb = state.settings.dataLimitGb;
+    final total = u.mobile + u.other;
+    final pct = limitGb > 0 ? (u.mobile / (limitGb * 1e9) * 100).round() : null;
+    final warn = pct != null && pct >= 80;
+    return GlassPanel(
+      radius: 22,
+      shadow: false,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Row(
+        children: [
+          Icon(Icons.data_usage_rounded, color: warn ? G.orange : G.green, size: 24),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Données ce mois-ci · ${StatsOverlay.formatData(total)}',
+                  style: G.callout.copyWith(color: G.label, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${StatsOverlay.formatData(u.mobile)} en données mobiles'
+                  '${pct != null ? ' · $pct % de la limite ($limitGb Go)' : ''}'
+                  ' · ${StatsOverlay.formatData(u.other)} en wifi',
+                  style: G.caption.copyWith(color: warn ? G.orange : G.secondary, fontWeight: FontWeight.w400),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
