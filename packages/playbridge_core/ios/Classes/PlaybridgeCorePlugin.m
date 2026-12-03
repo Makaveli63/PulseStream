@@ -5,6 +5,7 @@
 // Kishi...), rumble (CoreHaptics), screen wake lock, network type.
 // Session control goes through dart:ffi (DynamicLibrary.process()).
 
+#import <Security/Security.h>
 #import "PlaybridgeCorePlugin.h"
 
 #import <AVFoundation/AVFoundation.h>
@@ -98,6 +99,39 @@ static void PBOnFrame(void *user) {
 // them (e.g. group.com.pulsestream.app.TEAMID): read the real ones from the
 // provisioning profile embedded by the signer, plus names derived from the
 // (also renamed) bundle id.
+// Entitlements of the provisioning profile the signer embedded.
++ (NSDictionary *)profile {
+  NSString *path = [[NSBundle mainBundle] pathForResource:@"embedded" ofType:@"mobileprovision"];
+  NSData *data = path ? [NSData dataWithContentsOfFile:path] : nil;
+  if (!data) return nil;
+  NSString *text = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
+  NSRange start = [text rangeOfString:@"<?xml"];
+  NSRange end = [text rangeOfString:@"</plist>"];
+  if (start.location == NSNotFound || end.location == NSNotFound || end.location <= start.location) return nil;
+  NSString *xml = [text substringWithRange:NSMakeRange(start.location, NSMaxRange(end) - start.location)];
+  return [NSPropertyListSerialization propertyListWithData:[xml dataUsingEncoding:NSISOLatin1StringEncoding]
+                                                   options:0 format:nil error:nil];
+}
+
+// Keychain groups the app and the widget can both use when the signer gave
+// no app group: a wildcard team group (TEAMID.*) allows any TEAMID.x.
++ (NSArray<NSString *> *)keychainGroups {
+  NSMutableArray<NSString *> *out = [NSMutableArray array];
+  NSDictionary *p = [self profile];
+  NSString *team = [p[@"ApplicationIdentifierPrefix"] firstObject] ?: [p[@"TeamIdentifier"] firstObject];
+  for (id g in p[@"Entitlements"][@"keychain-access-groups"] ?: @[]) {
+    if (![g isKindOfClass:[NSString class]]) continue;
+    NSString *s = g;
+    if ([s hasSuffix:@"*"]) s = [[s substringToIndex:s.length - 1] stringByAppendingString:@"com.pulsestream.shared"];
+    if (![out containsObject:s]) [out addObject:s];
+  }
+  if (team) {
+    NSString *s = [team stringByAppendingString:@".com.pulsestream.shared"];
+    if (![out containsObject:s]) [out insertObject:s atIndex:0];
+  }
+  return out;
+}
+
 + (NSArray<NSString *> *)appGroups {
   NSMutableArray<NSString *> *out = [NSMutableArray array];
   NSString *path = [[NSBundle mainBundle] pathForResource:@"embedded" ofType:@"mobileprovision"];
@@ -149,6 +183,19 @@ static void PBOnFrame(void *user) {
       [d synchronize];
     }
     [report addObject:[NSString stringWithFormat:@"%@ %@", g, ok ? @"OK" : @"refusé"]];
+  }
+  NSData *json = [NSJSONSerialization dataWithJSONObject:values options:0 error:nil];
+  for (NSString *kg in [self keychainGroups]) {
+    NSDictionary *q = @{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+                        (__bridge id)kSecAttrService: @"PulseStreamWidget",
+                        (__bridge id)kSecAttrAccount: @"data",
+                        (__bridge id)kSecAttrAccessGroup: kg};
+    SecItemDelete((__bridge CFDictionaryRef)q);
+    NSMutableDictionary *add = [q mutableCopy];
+    add[(__bridge id)kSecValueData] = json;
+    add[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlock;
+    OSStatus st = SecItemAdd((__bridge CFDictionaryRef)add, NULL);
+    [report addObject:[NSString stringWithFormat:@"trousseau %@ %@", kg, st == errSecSuccess ? @"OK" : [NSString stringWithFormat:@"refusé (%d)", (int)st]]];
   }
   return [report componentsJoinedByString:@", "];
 }

@@ -5,29 +5,44 @@
 // pulsestream://play, which starts Remote Play on the last console).
 // The app shares the data through the app group (home_widget).
 
+import Security
 import SwiftUI
 import UIKit
 import WidgetKit
 
-// Same groups as the app; sideloading tools rename them, so read the real
-// ones from the provisioning profile embedded in the extension, plus names
-// derived from the renamed bundle id (com.pulsestream.app.TEAMID.widget).
-private let appGroups: [String] = {
-  var out: [String] = []
-  if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+// Entitlements of the provisioning profile the signer embedded.
+private let profile: [String: Any] = {
+  guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
     let data = try? Data(contentsOf: url),
     let text = String(data: data, encoding: .isoLatin1),
     let start = text.range(of: "<?xml"), let end = text.range(of: "</plist>"),
     let xml = String(text[start.lowerBound..<end.upperBound]).data(using: .isoLatin1),
-    let plist = try? PropertyListSerialization.propertyList(from: xml, format: nil) as? [String: Any],
-    let ent = plist["Entitlements"] as? [String: Any],
-    let groups = ent["com.apple.security.application-groups"] as? [String]
-  {
-    out = groups
-  }
+    let plist = try? PropertyListSerialization.propertyList(from: xml, format: nil) as? [String: Any]
+  else { return [:] }
+  return plist
+}()
+private let entitlements = profile["Entitlements"] as? [String: Any] ?? [:]
+
+// Same groups as the app; sideloading tools rename them, so read the real
+// ones from the profile, plus names derived from the renamed bundle id.
+private let appGroups: [String] = {
+  var out = entitlements["com.apple.security.application-groups"] as? [String] ?? []
   var bid = Bundle.main.bundleIdentifier ?? "com.pulsestream.app.widget"
   if bid.hasSuffix(".widget") { bid.removeLast(".widget".count) }
   for g in ["group." + bid, "group.com.pulsestream.app"] where !out.contains(g) { out.append(g) }
+  return out
+}()
+
+// Fallback when the signer gave no app group: a keychain group shared with
+// the app (same rules as PlaybridgeCorePlugin keychainGroups).
+private let keychainGroups: [String] = {
+  var out: [String] = []
+  for g in entitlements["keychain-access-groups"] as? [String] ?? [] {
+    let s = g.hasSuffix("*") ? String(g.dropLast()) + "com.pulsestream.shared" : g
+    if !out.contains(s) { out.append(s) }
+  }
+  let team = (profile["ApplicationIdentifierPrefix"] as? [String])?.first ?? (profile["TeamIdentifier"] as? [String])?.first
+  if let t = team, !out.contains(t + ".com.pulsestream.shared") { out.insert(t + ".com.pulsestream.shared", at: 0) }
   return out
 }()
 
@@ -35,21 +50,30 @@ private func groupOK(_ g: String) -> Bool {
   FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: g) != nil
 }
 
-/// The group the app wrote to (the one holding "console"), if any.
-private func sharedDefaults() -> UserDefaults? {
+/// The data the app shared (app group first, keychain otherwise).
+private func sharedData() -> [String: String]? {
   for g in appGroups where groupOK(g) {
-    if let d = UserDefaults(suiteName: g), d.string(forKey: "console") != nil { return d }
+    if let d = UserDefaults(suiteName: g), d.string(forKey: "console") != nil {
+      var out: [String: String] = [:]
+      for k in ["console", "game", "hours", "image", "logo"] { out[k] = d.string(forKey: k) ?? "" }
+      return out
+    }
+  }
+  for kg in keychainGroups {
+    let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "PulseStreamWidget",
+                            kSecAttrAccount as String: "data", kSecAttrAccessGroup as String: kg,
+                            kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
+    var item: CFTypeRef?
+    if SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
+      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: String] { return obj }
   }
   return nil
 }
 
 /// Why the widget has nothing to show (displayed instead of the game).
 private func diagnostic() -> String {
-  let usable = appGroups.filter(groupOK)
-  if usable.isEmpty {
-    return "Partage bloqué par l'outil d'installation"
-  }
-  return "Ouvre PulseStream une fois"
+  if appGroups.contains(where: groupOK) || !keychainGroups.isEmpty { return "Ouvre PulseStream une fois" }
+  return "Partage bloqué par l'outil d'installation"
 }
 
 struct PlayEntry: TimelineEntry {
@@ -90,18 +114,14 @@ struct PlayProvider: TimelineProvider {
   }
 
   private func makeEntry() async -> PlayEntry {
-    let d = sharedDefaults()
-    if d == nil {
+    guard let d = sharedData() else {
       return PlayEntry(date: Date(), console: "PlayStation", game: "", hours: "", art: nil, logo: nil, note: diagnostic())
     }
-    let art = await loadImage(d?.string(forKey: "image"), maxWidth: 800)
-    let logo = await loadImage(d?.string(forKey: "logo"), maxWidth: 300)
+    let art = await loadImage(d["image"], maxWidth: 800)
+    let logo = await loadImage(d["logo"], maxWidth: 300)
     return PlayEntry(
-      date: Date(),
-      console: d?.string(forKey: "console") ?? "PlayStation",
-      game: d?.string(forKey: "game") ?? "",
-      hours: d?.string(forKey: "hours") ?? "",
-      art: art, logo: logo)
+      date: Date(), console: d["console"].flatMap { $0.isEmpty ? nil : $0 } ?? "PlayStation",
+      game: d["game"] ?? "", hours: d["hours"] ?? "", art: art, logo: logo)
   }
 }
 
