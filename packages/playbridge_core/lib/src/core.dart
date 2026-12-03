@@ -461,6 +461,17 @@ class PulseStreamCore {
     return true;
   }
 
+  /// iPhone/iPad: frame generation on 120 Hz (ProMotion) screens. Returns a
+  /// line for the log.
+  Future<String?> setFrameGenerationApple(bool on) async {
+    if (!Platform.isIOS) return null;
+    try {
+      return await _channel.invokeMethod<String>('setFrameGeneration', on);
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   bool setFsr(int width, int height, double sharpness) {
     final f = _ready ? _b.videoSetFsr : null;
     if (f == null) return false;

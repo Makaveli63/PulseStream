@@ -193,6 +193,8 @@ class _StreamScreenState extends State<StreamScreen> {
       core.setFrameGeneration(state.settings.frameGen && _nativeFsr, streamFps: state.settings.fps);
     }
     if (Platform.isIOS) {
+      final fg = await core.setFrameGenerationApple(state.settings.frameGen);
+      if (fg != null) state.logs.add(LogLine(3, fg));
       core.spatialAudio = state.settings.spatialAudio;
       final line = await core.applyAudioMode(newSession: true);
       if (line != null) state.logs.add(LogLine(3, line));
@@ -220,6 +222,7 @@ class _StreamScreenState extends State<StreamScreen> {
   void dispose() {
     if (_nativeFsr) core.setFsr(0, 0, 0);
     if (Platform.isWindows) core.setFrameGeneration(false);
+    if (Platform.isIOS) core.setFrameGenerationApple(false);
     _applyGyro(false);
     if (_screens.isNotEmpty) core.setDualScreen(false);
     _padSub?.cancel();

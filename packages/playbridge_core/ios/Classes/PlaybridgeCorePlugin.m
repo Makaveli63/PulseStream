@@ -7,6 +7,8 @@
 
 #import <Security/Security.h>
 #import "PlaybridgeCorePlugin.h"
+#import "PBFrameGen.h"
+#import <os/lock.h>
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreHaptics/CoreHaptics.h>
@@ -68,8 +70,26 @@ enum {
 @interface PBVideoTexture : NSObject <FlutterTexture>
 @end
 
+// Frame generation: an in-between frame shown instead of the decoder's
+// latest for one refresh (read by Flutter's raster thread).
+static os_unfair_lock g_override_lock = OS_UNFAIR_LOCK_INIT;
+static CVPixelBufferRef g_override = NULL;
+
+static void PBSetOverride(CVPixelBufferRef pb) {
+  if (pb) CVPixelBufferRetain(pb);
+  os_unfair_lock_lock(&g_override_lock);
+  CVPixelBufferRef old = g_override;
+  g_override = pb;
+  os_unfair_lock_unlock(&g_override_lock);
+  if (old) CVPixelBufferRelease(old);
+}
+
 @implementation PBVideoTexture
 - (CVPixelBufferRef _Nullable)copyPixelBuffer {
+  os_unfair_lock_lock(&g_override_lock);
+  CVPixelBufferRef o = g_override ? CVPixelBufferRetain(g_override) : NULL;
+  os_unfair_lock_unlock(&g_override_lock);
+  if (o) return o;
   return (CVPixelBufferRef)pbx_pb_video_copy_pixel_buffer();
 }
 @end
@@ -81,6 +101,11 @@ enum {
 @property(nonatomic, strong) PBVideoTexture *texture;
 @property(nonatomic) int64_t textureId;
 @property(nonatomic, strong) CADisplayLink *pacer;
+@property(nonatomic) BOOL frameGenWanted;
+@property(nonatomic) BOOL frameGenLive;
+@property(nonatomic, strong) PBFrameGen *frameGen;
+@property(nonatomic) CVPixelBufferRef fgPrev;
+@property(nonatomic) BOOL fgShowCurrentNext;
 @property(nonatomic) BOOL capture;
 @property(nonatomic) BOOL swapConfirm;
 @property(nonatomic, strong) CMMotionManager *motion;
@@ -293,15 +318,54 @@ static void PBWidgetServe(void) {
 
 // Frame pacing: one decoded frame per screen refresh (like a console on a TV).
 - (void)pacerTick:(CADisplayLink *)link {
-  if (self.textureId >= 0 && pbx_pb_video_advance()) [self.textures textureFrameAvailable:self.textureId];
+  if (self.textureId < 0) return;
+  if (!self.frameGenLive) {
+    if (pbx_pb_video_advance()) [self.textures textureFrameAvailable:self.textureId];
+    return;
+  }
+  // 120 Hz: the generated frame, then the real one on the next refresh
+  if (self.fgShowCurrentNext) {
+    self.fgShowCurrentNext = NO;
+    PBSetOverride(NULL);
+    [self.textures textureFrameAvailable:self.textureId];
+    return;
+  }
+  if (!pbx_pb_video_advance()) return;
+  CVPixelBufferRef cur = (CVPixelBufferRef)pbx_pb_video_copy_pixel_buffer();
+  if (!cur) return;
+  CVPixelBufferRef mid = self.fgPrev ? [self.frameGen newMidFrom:self.fgPrev to:cur] : NULL;
+  if (self.fgPrev) CVPixelBufferRelease(self.fgPrev);
+  self.fgPrev = cur;
+  if (mid) {
+    PBSetOverride(mid);
+    CVPixelBufferRelease(mid);
+    self.fgShowCurrentNext = YES;
+  }
+  [self.textures textureFrameAvailable:self.textureId];
+}
+
+- (void)resetFrameGen {
+  PBSetOverride(NULL);
+  if (self.fgPrev) CVPixelBufferRelease(self.fgPrev);
+  self.fgPrev = NULL;
+  self.fgShowCurrentNext = NO;
 }
 
 - (void)startPacer {
   [self.pacer invalidate];
   self.pacer = [CADisplayLink displayLinkWithTarget:self selector:@selector(pacerTick:)];
+  [self resetFrameGen];
+  // frame generation needs a 120 Hz (ProMotion) screen
+  self.frameGenLive = NO;
+  if (self.frameGenWanted && UIScreen.mainScreen.maximumFramesPerSecond >= 110) {
+    if (!self.frameGen) self.frameGen = [[PBFrameGen alloc] init];
+    self.frameGenLive = self.frameGen != nil;
+  }
   if (@available(iOS 15.0, *)) {
-    // the stream is 60 fps: ProMotion screens tick at 60 too (even spacing)
-    self.pacer.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
+    // the stream is 60 fps: ProMotion screens tick at 60 too (even spacing),
+    // or at 120 with the generated frames in between
+    float hz = self.frameGenLive ? 120 : 60;
+    self.pacer.preferredFrameRateRange = CAFrameRateRangeMake(hz, hz, hz);
   } else {
     self.pacer.preferredFramesPerSecond = 60;
   }
@@ -311,6 +375,7 @@ static void PBWidgetServe(void) {
 - (void)disposeVideo {
   [self.pacer invalidate];
   self.pacer = nil;
+  [self resetFrameGen];
   pbx_pb_video_set_frame_listener(NULL, NULL);
   if (self.textureId >= 0) [self.textures unregisterTexture:self.textureId];
   self.textureId = -1;
@@ -386,6 +451,19 @@ static void PBWidgetServe(void) {
     result(nil);
   } else if ([m isEqualToString:@"screenshot"]) {
     [self screenshot:result];
+  } else if ([m isEqualToString:@"setFrameGeneration"]) {
+    self.frameGenWanted = [call.arguments boolValue];
+    NSInteger hz = UIScreen.mainScreen.maximumFramesPerSecond;
+    if (self.pacer) [self startPacer]; // applies to the running stream too
+    if (!self.frameGenWanted) {
+      result(nil);
+    } else if (hz < 110) {
+      result([NSString stringWithFormat:@"Génération d'images : écran %ld Hz, il faut un écran 120 Hz (ProMotion)", (long)hz]);
+    } else {
+      if (!self.frameGen) self.frameGen = [[PBFrameGen alloc] init];
+      result(self.frameGen ? @"Génération d'images : 60 → 120 i/s (écran 120 Hz)"
+                           : @"Génération d'images indisponible (Metal)");
+    }
   } else if ([m isEqualToString:@"setAudioMode"]) {
     // Spatial Audio (AirPods / Beats, head tracking) needs the Playback
     // category: the microphone (play-and-record) turns it off.
