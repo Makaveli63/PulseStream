@@ -30,6 +30,8 @@ class RegisteredConsole {
     morningHex: j['morning'] as String,
     manualHost: j['manual_host'] as bool? ?? false,
     registeredAt: DateTime.tryParse(j['registered_at'] as String? ?? ''),
+    duidHex: j['duid'] as String?,
+    lastGame: j['last_game'] is Map ? GameInfo.fromJson((j['last_game'] as Map).cast<String, dynamic>()) : null,
   );
 
   /// Console MAC address in hex, matches the discovery "host-id".
@@ -67,5 +69,7 @@ class RegisteredConsole {
     'morning': morningHex,
     'manual_host': manualHost,
     'registered_at': registeredAt.toIso8601String(),
+    if (duidHex != null) 'duid': duidHex,
+    if (lastGame != null) 'last_game': lastGame!.toJson(),
   };
 }
