@@ -165,13 +165,17 @@ class _StreamScreenState extends State<StreamScreen> {
     if (!state.isMobile) return;
     const land = [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight];
     final o = state.settings.orientation;
-    if (o == 2) {
-      await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-    } else if (o == 0 && state.gamepads.isNotEmpty) {
-      await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, ...land]);
-    } else {
-      await SystemChrome.setPreferredOrientations(land);
-    }
+    // Auto follows the phone: upright = picture on top (pad under the
+    // screen), turned = landscape. It no longer depends on the pad being
+    // detected first.
+    final List<DeviceOrientation> list = o == 2
+        ? [DeviceOrientation.portraitUp]
+        : o == 1
+            ? land
+            : [DeviceOrientation.portraitUp, ...land];
+    state.logs.add(LogLine(3,
+        'Orientation en jeu : ${AppSettings.orientationLabels[o]}, manettes : ${state.gamepads.length}'));
+    await SystemChrome.setPreferredOrientations(list);
   }
 
   Future<void> _enterStreamMode() async {

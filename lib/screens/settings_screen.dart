@@ -323,7 +323,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 (v) => AppSettings.orientationLabels[v],
                 (v) => _update(() => s.orientation = v),
                 subtitle: 'Vertical : l\'image en haut, pratique avec une manette sous l\'écran. '
-                    'Auto : paysage, et vertical aussi possible dès qu\'une manette est connectée.',
+                    'Auto : suit le téléphone (debout = vertical, tourné = paysage).',
               ),
             _segmentRow<bool?>(
               'Manette tactile',
