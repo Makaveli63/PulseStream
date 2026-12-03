@@ -212,6 +212,9 @@ class _StreamScreenState extends State<StreamScreen> {
   bool _viaPsn = false;
   bool _forcePsn = false; // set by the local -> PSN fallback
   bool _triedPsnFallback = false;
+  // automatic reconnection after a drop in the middle of a game
+  int _reconnects = 0;
+  DateTime? _lastConnected;
   bool get _everStreamed => _sessionStart != null;
 
   bool _onMobileData = false;
@@ -447,6 +450,7 @@ class _StreamScreenState extends State<StreamScreen> {
     switch (e.type) {
       case 'connected':
         _sessionStart ??= DateTime.now();
+        _lastConnected = DateTime.now();
         _applyGyro(true);
         _applyDualScreen(true);
         setState(() => _phase = _Phase.streaming);
@@ -483,7 +487,25 @@ class _StreamScreenState extends State<StreamScreen> {
             _restartSession();
             return;
           }
+          // Dropped during a game (network hiccup): reconnect by itself, up
+          // to 3 times in a row; a game that ran a while resets the count.
+          // Not when the console itself ended the session (shut down, other
+          // device took over…): that's what the remote reason says.
           final remote = e.get<String>('remote_str');
+          final last = _lastConnected;
+          if (last != null && DateTime.now().difference(last) > const Duration(minutes: 2)) _reconnects = 0;
+          final why = (e.get<String>('reason_str') ?? '').toLowerCase();
+          // the console ended it (or can't take it): no point retrying
+          const final_ = ['shut down', 'remote has disconnected', 'in use', 'refused', 'version', 'crash', 'stopped', 'registration'];
+          if (_everStreamed && (remote == null || remote.isEmpty) && !final_.any(why.contains) && _reconnects < 3) {
+            _reconnects++;
+            _lastConnected = null;
+            if (mounted) {
+              showGlassToast(context, 'Connexion perdue : reconnexion ($_reconnects/3)…', icon: Icons.sync_rounded);
+            }
+            _restartSession();
+            return;
+          }
           _fail(_quitMessage(e.get<String>('reason_str') ?? 'Session terminée', remote));
         } else if (mounted) {
           Navigator.of(context).pop();
