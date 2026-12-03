@@ -165,7 +165,8 @@ def face_button(cx, cy, symbol, sym_col):
     <circle cx="{cx}" cy="{cy}" r="29" fill="url(#btn)"/>
     <circle cx="{cx}" cy="{cy}" r="29" fill="url(#btnHi)"/>
     <circle cx="{cx}" cy="{cy}" r="28" fill="none" stroke="url(#stickEdge)" stroke-width="1.5"/>
-    <g fill="none" stroke="{sym_col}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">{shapes[symbol]}</g>
+    <circle cx="{cx}" cy="{cy}" r="29" fill="none" stroke="{sym_col}" stroke-width="2.5" opacity=".55" filter="url(#symGlow)"/>
+    <g fill="none" stroke="{sym_col}" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" filter="url(#symGlow)">{shapes[symbol]}</g>
     <ellipse cx="{cx - 10}" cy="{cy - 17}" rx="11" ry="4.5" fill="#fff" opacity=".3" transform="rotate(-25 {cx - 10} {cy - 17})"/>'''
 
 
@@ -180,6 +181,7 @@ def dpad(cx, cy, col):
                     f'<path d="{body}" fill="url(#btn)"/>'
                     f'<path d="{body}" fill="url(#btnHi)"/>'
                     f'<path d="{body}" fill="none" stroke="url(#stickEdge)" stroke-width="1.5"/>'
+                    f'<path d="{body}" fill="none" stroke="{col}" stroke-width="2" opacity=".45"/>'
                     f'<path d="M{cx - 6} {cy - 40} L{cx} {cy - 47} L{cx + 6} {cy - 40} Z" fill="{col}"/></g>')
     return ''.join(keys)
 
@@ -359,11 +361,157 @@ WHITE = dict(shell=[(0, '#FFFFFF'), (0.55, '#EEEEF3'), (1, '#CDCED9')], pad=[(0,
              btn=('#FFFFFF', '#D5D6E0'), bumper=('#FFFFFF', '#CFD1DB'), bumper_face='#B9BBC7', sym='#D07CCB', shadow=.45, spec=.3, palm='#A3A6BA', palm_op=.55, pad_edge=.8)
 SUNSET = [(0, '#7E4FB3'), (0.5, '#DD6A9F'), (1, '#F5A863')]
 
+
+def _flip(d):
+    return re.sub(r'(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)', lambda m: f'{1024 - float(m.group(1)):.1f} {m.group(2)}', d)
+
+
+def P(pts):
+    """mirror() around x = 512 (icon coordinates)."""
+    d = mirror([(cmd, *[(x - 12, y) for x, y in xy]) for cmd, *xy in pts])
+    return re.sub(r'(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)', lambda m: f'{float(m.group(1)) + 12:.1f} {m.group(2)}', d)
+
+
+# Neon pad, drawn straight in icon coordinates
+N_BODY = P([('M', (512, 206)), ('L', (330, 206)), ('C', (312, 206), (300, 218), (282, 220)), ('L', (170, 222)),
+            ('C', (134, 224), (116, 244), (106, 272)), ('C', (80, 344), (52, 462), (44, 580)),
+            ('C', (38, 684), (44, 768), (62, 816)), ('C', (76, 848), (136, 856), (162, 834)),
+            ('C', (194, 802), (226, 694), (262, 648)), ('C', (284, 624), (318, 616), (362, 616)), ('L', (512, 616))])
+N_PAD = P([('M', (512, 212)), ('L', (328, 212)), ('C', (314, 212), (306, 222), (308, 236)), ('L', (322, 370)),
+           ('C', (325, 390), (338, 402), (358, 402)), ('L', (512, 402))])
+N_WING_L = 'M318 214 L334 396 C292 420 258 452 248 520 C238 600 210 720 158 828 L120 900 L-60 900 L-60 140 L318 140 Z'
+N_WING_R = _flip(N_WING_L)
+N_EDGE_L = 'M334 396 C292 420 258 452 248 520 C238 600 210 720 158 828'
+N_EDGE_R = _flip(N_EDGE_L)
+N_BUMP_L = 'M138 228 C138 208 150 198 170 196 L278 192 C292 192 300 200 300 212 L300 226 Z'
+N_BUMP_R = _flip(N_BUMP_L)
+
+
+def neon_pad(theme):
+    def glow(d, w, op, stroke='url(#neonV)', clip=''):
+        c = f' clip-path="url(#{clip})"' if clip else ''
+        return (f'<path d="{d}" fill="none" stroke="{stroke}" stroke-width="{w * 4.5}" opacity="{op * .6}" filter="url(#neonBlur)"{c}/>'
+                f'<path d="{d}" fill="none" stroke="{stroke}" stroke-width="{w}" opacity="{op}" stroke-linecap="round"{c}/>'
+                f'<path d="{d}" fill="none" stroke="#fff" stroke-width="{w * .35}" opacity="{op * .55}" stroke-linecap="round"{c}/>')
+
+    def sc(cx, cy, k, body):
+        return f'<g transform="translate({cx} {cy}) scale({k}) translate({-cx} {-cy})">{body}</g>'
+    sym = theme['sym']
+    dots = ''.join(f'<circle cx="{476 + 12 * i}" cy="{432 + 11 * j}" r="3.6" fill="#0A0820" opacity=".8"/>'
+                   for i in range(7) for j in range(2))
+    wells = ''.join(f'<circle cx="{x}" cy="500" r="80" fill="url(#well)"/>'
+                    f'<circle cx="{x}" cy="500" r="74" fill="none" stroke="#8FE6FF" stroke-width="3" opacity=".5" filter="url(#soft2)"/>'
+                    for x in (350, 674))
+    faces = ''.join(sc(x, y, 1.22, face_button(x, y, k, sym))
+                    for x, y, k in ((830, 296, 'tri'), (904, 370, 'circle'), (830, 444, 'cross'), (756, 370, 'square')))
+    return f'''
+    <defs>
+      <linearGradient id="neonV" gradientUnits="userSpaceOnUse" x1="0" y1="190" x2="0" y2="850">
+        <stop offset="0" stop-color="#6FE6FF"/><stop offset=".4" stop-color="#4F86FF"/><stop offset=".75" stop-color="#9A4DFF"/><stop offset="1" stop-color="#C64DFF"/></linearGradient>
+      <linearGradient id="core" gradientUnits="userSpaceOnUse" x1="0" y1="380" x2="0" y2="840">
+        <stop offset="0" stop-color="#55C2FF"/><stop offset=".3" stop-color="#3F78FF"/><stop offset=".65" stop-color="#6A45F0"/><stop offset="1" stop-color="#5A2BC8"/></linearGradient>
+      <radialGradient id="coreHi" gradientUnits="userSpaceOnUse" cx="512" cy="430" r="230"><stop offset="0" stop-color="#9FE3FF" stop-opacity=".55"/><stop offset="1" stop-color="#9FE3FF" stop-opacity="0"/></radialGradient>
+      <linearGradient id="wing" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{theme['wing'][0]}"/><stop offset="1" stop-color="{theme['wing'][1]}"/></linearGradient>
+      <linearGradient id="padN" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{theme['pad'][0][1]}"/><stop offset="1" stop-color="{theme['pad'][1][1]}"/></linearGradient>
+      <radialGradient id="well" cx=".45" cy=".4" r=".6"><stop offset="0" stop-color="#1B2A8A"/><stop offset=".8" stop-color="#2440C8"/><stop offset="1" stop-color="#4A7BFF"/></radialGradient>
+      <radialGradient id="bar" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#E4FBFF"/><stop offset=".4" stop-color="#5FD8FF" stop-opacity=".8"/><stop offset="1" stop-color="#5FD8FF" stop-opacity="0"/></radialGradient>
+      <clipPath id="body"><path d="{N_BODY}"/></clipPath>
+      <clipPath id="padClip"><path d="{N_PAD}"/></clipPath>
+    </defs>
+    <path d="{N_BODY}" fill="#000" opacity=".55" transform="translate(0 22)" filter="url(#blur18)"/>
+    <path d="{N_BUMP_L}" fill="url(#wing)"/><path d="{N_BUMP_R}" fill="url(#wing)"/>
+    {glow(N_BUMP_L, 3.5, .9)}{glow(N_BUMP_R, 3.5, .9)}
+    <path d="{N_BODY}" fill="url(#core)"/>
+    <path d="{N_BODY}" fill="url(#coreHi)"/>
+    <g clip-path="url(#body)">
+      <path d="{N_WING_L}" fill="url(#wing)"/><path d="{N_WING_R}" fill="url(#wing)"/>
+      {inner(N_BODY, 0, 10, '#000', .5, 10)}
+      {inner(N_BODY, 0, -6, '#fff', .12, 6)}
+      {inner(N_BODY, 0, 0, '#8A3CFF', .5, 18)}
+    </g>
+    {glow(N_EDGE_L, 3.5, .9, clip='body')}{glow(N_EDGE_R, 3.5, .9, clip='body')}
+    <path d="{N_PAD}" fill="url(#padN)"/>
+    <g clip-path="url(#padClip)">{inner(N_PAD, 0, 8, '#000', .6, 8)}</g>
+    <g clip-path="url(#padClip)">{palm(470, 396, 168, -16, theme['palm'], theme['palm_op'])}{palm(552, 396, 142, 14, theme['palm'], theme['palm_op'])}</g>
+    {glow(N_PAD, 3, .85)}
+    <ellipse cx="512" cy="404" rx="120" ry="9" fill="url(#bar)"/>
+    {dots}
+    {wells}
+    {sc(350, 500, 1.18, stick(350, 500))}{sc(674, 500, 1.18, stick(674, 500))}
+    <circle cx="512" cy="505" r="19" fill="url(#btn)"/><circle cx="512" cy="505" r="19" fill="none" stroke="#9FE3FF" stroke-width="2.5" opacity=".8" filter="url(#symGlow)"/>
+    <rect x="486" y="552" width="52" height="12" rx="6" fill="url(#btn)" stroke="#C9A2FF" stroke-opacity=".7" stroke-width="2"/>
+    <rect x="266" y="236" width="18" height="40" rx="9" fill="url(#btn)" stroke="#8FE6FF" stroke-opacity=".6" stroke-width="2"/>
+    <rect x="740" y="236" width="18" height="40" rx="9" fill="url(#btn)" stroke="#8FE6FF" stroke-opacity=".6" stroke-width="2"/>
+    {sc(196, 370, 1.3, dpad(196, 370, sym))}
+    {faces}
+    {glow(N_BODY, 4.5, 1)}'''
+
+
+def neon_layer():
+    """Neon outlines: cyan to violet light along the shell, centre and touchpad."""
+    def line(d, w, op, clip=''):
+        c = f' clip-path="url(#{clip})"' if clip else ''
+        return (f'<path d="{d}" fill="none" stroke="url(#neon)" stroke-width="{w * 4}" opacity="{op * .55}" filter="url(#neonBlur)"{c}/>'
+                f'<path d="{d}" fill="none" stroke="url(#neon)" stroke-width="{w}" opacity="{op}"{c}/>'
+                f'<path d="{d}" fill="none" stroke="#fff" stroke-width="{w * .35}" opacity="{op * .5}"{c}/>')
+    return (line(SILHOUETTE, 5, 1) + line(CHASSIS, 4.5, .95, 'sil') + line(TOUCHPAD, 4, .9, 'sil'))
+
+
+def background(sky):
+    """Night sky: purple to blue, blurred palm leaves and sparkles."""
+    rnd = random.Random(3)
+    stops = ''.join(f'<stop offset="{o}" stop-color="{c}"/>' for o, c in sky)
+    leaves = ''.join(palm(x, y, h, lean, '#8F6BFF', op) for x, y, h, lean, op in (
+        (90, 560, 420, 60, .3), (980, 520, 430, -70, .28), (230, 1120, 360, 30, .22), (820, 1150, 380, -40, .22)))
+    dots = ''.join(f'<circle cx="{rnd.uniform(40, 984):.0f}" cy="{rnd.uniform(40, 984):.0f}" r="{rnd.uniform(1.5, 4.5):.1f}" '
+                   f'fill="{rnd.choice(["#7FE0FF", "#C78BFF", "#FF8FE6"])}" opacity="{rnd.uniform(.35, .9):.2f}"/>'
+                   for _ in range(38))
+    return f'''<linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">{stops}</linearGradient>
+    <radialGradient id="skyGlow" cx=".72" cy=".2" r=".6"><stop offset="0" stop-color="#3B6BFF" stop-opacity=".45"/><stop offset="1" stop-color="#3B6BFF" stop-opacity="0"/></radialGradient>
+    <g id="skyArt"><rect width="1024" height="1024" fill="url(#sky)"/><rect width="1024" height="1024" fill="url(#skyGlow)"/>
+      <g filter="url(#leafBlur)">{leaves}</g><g filter="url(#sparkle)">{dots}</g></g>'''
+
+
+def make_neon(theme, sky):
+    sh = ''.join(f'<stop offset="{o}" stop-color="{c}"/>' for o, c in theme['shell'])
+    pad = ''.join(f'<stop offset="{o}" stop-color="{c}"/>' for o, c in theme['pad'])
+    svg = make(SUNSET, theme, ('#FFFFFF', '#FFFFFF'))
+    defs_extra = f'''<linearGradient id="neon" gradientUnits="userSpaceOnUse" x1="80" y1="80" x2="920" y2="660">
+      <stop offset="0" stop-color="#4FE3FF"/><stop offset=".45" stop-color="#4E8BFF"/><stop offset="1" stop-color="#B24DFF"/></linearGradient>
+    <filter id="neonBlur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>
+    <linearGradient id="neonText" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6FE9FF"/><stop offset=".5" stop-color="#E9DDFF"/><stop offset="1" stop-color="#FF8BEF"/></linearGradient>
+    <filter id="leafBlur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter>
+    <filter id="sparkle" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    {background(sky)}'''
+    svg = svg.replace('  </defs>', '    ' + defs_extra + '\n  </defs>', 1)
+    svg = svg.replace('<rect width="1024" height="1024" fill="url(#bg)"/>', '<use href="#skyArt"/>', 1)
+    # the controller fills the icon; grips run to the bottom edge
+    a = svg.index('  <g transform="translate(92 170) scale(0.84)">'); b = svg.index('  <text')
+    svg = svg[:a] + '  <g clip-path="url(#sq)"><g transform="translate(0 0)">' + neon_pad(theme) + '\n  </g></g>\n' + svg[b:]
+    # the name in neon, between the grips
+    i = svg.index('  <text'); j = svg.index('</text>') + len('</text>\n')
+    t = ('x="512" y="{y}" text-anchor="middle" font-family="InterIcon" font-weight="700" '
+         'font-size="88" letter-spacing="-2"')
+    name = (f'  <text {t.format(y=800)} fill="#B24DFF" opacity=".9" filter="url(#neonBlur)">PulseStream</text>\n'
+            f'  <text {t.format(y=800)} fill="none" stroke="url(#neonText)" stroke-width="10" opacity=".55" filter="url(#sparkle)">PulseStream</text>\n'
+            f'  <text {t.format(y=800)} fill="url(#neonText)">PulseStream</text>\n'
+            f'  <text {t.format(y=800)} fill="none" stroke="#fff" stroke-width="1.5" opacity=".55">PulseStream</text>\n')
+    return svg[:i] + name + svg[j:]
+
+
+NEON = dict(BLACK, shell=[(0, '#241D38'), (0.5, '#16122A'), (1, '#0B0918')], pad=[(0, '#1F1A33'), (1, '#0D0B1A')],
+            btn=('#2C2442', '#0E0B1C'), sym='#FF7BEF', palm='url(#neon)', palm_op=.85, engrave_op=.18,
+            lip='#9C8CFF', bumper=('#3A3156', '#141024'), bumper_face='#0A0814', hl=.05, wing=('#1A1530', '#07060F'))
+
+NIGHT = [(0, '#6A2BC8'), (.5, '#3A2AAE'), (1, '#22186E')]
+DUSK = [(0, '#A0309E'), (.5, '#5E1F96'), (1, '#2C1260')]
+
 VARIANTS = {
-    'icon': make(SUNSET, WHITE, ('#FFFFFF', '#FFF0F6')),            # white controller
-    'icon_sunset': make(SUNSET, BLACK, ('#FFFFFF', '#FFF0F6')),     # black controller
-    'icon_dark': make([(0, '#23232C'), (1, '#08080B')], BLACK, ('#FFFFFF', '#E3E5F2'), glow=True),  # night
+    'icon': make_neon(NEON, NIGHT),          # neon, black controller (default)
+    'icon_sunset': make_neon(NEON, DUSK),    # warmer purple sky
+    'icon_dark': make_neon(dict(WHITE, wing=('#FFFFFF', '#C9C8DA'), palm='url(#neon)', palm_op=.9), NIGHT),     # neon, white controller
 }
+
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
@@ -373,7 +521,7 @@ if __name__ == '__main__':
         sq = svg.replace('<rect width="1024" height="1024" rx="230"/>', '<rect width="1024" height="1024"/>')
         open(OUT + name + '_square.svg', 'w').write(sq)
         # Android adaptive background: artwork inside the 66 % safe zone
-        head, sep, tail = sq.partition('\n  <g transform="translate(92 170)')
+        head, sep, tail = sq.partition('\n  <g clip-path="url(#sq)"><g transform=')
         tail = tail.replace('</svg>', '</g>\n</svg>')
         ad = head + '\n  <g transform="translate(512 512) scale(0.7) translate(-512 -512)">' + sep + tail
         open(OUT + name + '_adaptive.svg', 'w').write(ad)
