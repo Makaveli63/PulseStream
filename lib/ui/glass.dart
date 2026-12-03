@@ -200,7 +200,13 @@ class GlassPanel extends StatelessWidget {
     this.tintStrength = 0.0,
     this.shadow = true,
     this.frost = 1.0,
+    this.overlay = false,
   });
+
+  /// Floating surface (dialog, sheet) over other content: without live blur
+  /// (performance mode) it gets a dark backing, otherwise the text behind
+  /// shows through and both become unreadable.
+  final bool overlay;
 
   final Widget child;
   final double radius;
@@ -246,6 +252,12 @@ class GlassPanel extends StatelessWidget {
         child: Padding(padding: padding, child: child),
       ),
     );
+    if (overlay && lite) {
+      surface = DecoratedBox(
+        decoration: const BoxDecoration(color: Color(0xE6141222)),
+        child: surface,
+      );
+    }
     Widget glass = ClipRSuperellipse(
       borderRadius: br,
       child: lite || blur <= 0
@@ -936,6 +948,7 @@ Future<T?> showGlassDialog<T>({
             child: GlassPanel(
               radius: 34,
               blur: 40,
+              overlay: true,
               padding: const EdgeInsets.fromLTRB(24, 26, 24, 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -985,6 +998,7 @@ Future<T?> showGlassSheet<T>({required BuildContext context, required Widget Fun
               child: GlassPanel(
                 radius: 36,
                 blur: 40,
+                overlay: true,
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 child: SingleChildScrollView(child: builder(ctx)),
               ),
