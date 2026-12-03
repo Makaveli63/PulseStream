@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:playbridge_core/playbridge_core.dart';
@@ -46,6 +47,15 @@ class _StreamScreenState extends State<StreamScreen> {
 
   _Phase _phase = _Phase.connecting;
   String _status = 'Connexion…';
+  // loading bar: reached value and the next step's value (the bar creeps
+  // towards it while waiting)
+  double _progress = 0.04;
+  double _ceiling = 0.15;
+
+  void _stepTo(double p, double next) {
+    _progress = p;
+    _ceiling = next;
+  }
   String? _error;
   int? _textureId;
   StreamSubscription<SessionEvent>? _sub;
@@ -178,6 +188,7 @@ class _StreamScreenState extends State<StreamScreen> {
       _error = null;
       _phase = _Phase.connecting;
       _status = 'Recherche de ${widget.name}…';
+      _stepTo(0.04, 0.15);
     });
     final c = widget.console;
     _duidHex = widget.psnDevice?.duidHex ?? c?.duidHex;
@@ -216,7 +227,10 @@ class _StreamScreenState extends State<StreamScreen> {
     try {
       String? token;
       if (_viaPsn) {
-        setState(() => _status = 'Connexion à PlayStation Network…');
+        setState(() {
+          _status = 'Connexion à PlayStation Network…';
+          _stepTo(0.1, 0.2);
+        });
         token = await state.psnAccessToken();
         // missing intermediate certificates of Sony's push server (phones)
         await state.repairPsnChain().timeout(const Duration(seconds: 12), onTimeout: () {});
@@ -301,11 +315,16 @@ class _StreamScreenState extends State<StreamScreen> {
               ),
       );
       _sessionRunning = true;
-      setState(
-        () => _status = _viaPsn
+      setState(() {
+        _status = _viaPsn
             ? (_onMobileData ? 'Connexion via Internet (profil données mobiles)…' : 'Connexion via Internet…')
-            : 'Ouverture de la session sur ${widget.name}…',
-      );
+            : 'Ouverture de la session sur ${widget.name}…';
+        if (_viaPsn) {
+          _stepTo(0.2, 0.35);
+        } else {
+          _stepTo(0.45, 0.95);
+        }
+      });
     } catch (e) {
       _fail('Impossible de démarrer le stream : $e');
     }
@@ -341,6 +360,7 @@ class _StreamScreenState extends State<StreamScreen> {
       setState(() {
         _phase = _Phase.waking;
         _status = 'Réveil de ${c.nickname}…';
+        _stepTo(0.08, 0.4);
       });
       final deadline = DateTime.now().add(const Duration(seconds: 45));
       var lastWake = DateTime.fromMillisecondsSinceEpoch(0);
@@ -431,13 +451,26 @@ class _StreamScreenState extends State<StreamScreen> {
         }
       case 'psn_progress':
         setState(() {
-          _status = switch (e.get<String>('step')) {
+          final step = e.get<String>('step');
+          _status = switch (step) {
             'upnp' => 'Préparation de la connexion…',
             'session' => 'Connexion aux serveurs PlayStation…',
             'console' => 'Contact de ${widget.name} via Internet…',
             'punch' => 'Établissement de la liaison directe…',
             _ => 'Démarrage du flux…',
           };
+          switch (step) {
+            case 'upnp':
+              _stepTo(0.22, 0.35);
+            case 'session':
+              _stepTo(0.35, 0.55);
+            case 'console':
+              _stepTo(0.55, 0.75);
+            case 'punch':
+              _stepTo(0.75, 0.9);
+            default:
+              _stepTo(0.9, 0.98);
+          }
         });
       case 'regist':
         // Automatic pairing done by the console during a PSN session.
@@ -874,6 +907,9 @@ class _StreamScreenState extends State<StreamScreen> {
     if (_phase == _Phase.connecting || _phase == _Phase.waking)
       _Connecting(
         status: _status,
+        progress: _progress,
+        ceiling: _ceiling,
+        logo: (widget.console?.lastGame ?? state.heroGame)?.logoUrl,
         waking: _phase == _Phase.waking,
         name: widget.name,
         ps5: widget.ps5,
@@ -1023,113 +1059,154 @@ class _QuickAction extends StatelessWidget {
 }
 
 class _Connecting extends StatefulWidget {
-  const _Connecting({required this.status, required this.waking, required this.name, required this.ps5, this.art});
+  const _Connecting({
+    required this.status,
+    required this.waking,
+    required this.name,
+    required this.ps5,
+    required this.progress,
+    required this.ceiling,
+    this.art,
+    this.logo,
+  });
   final String? art;
+  final String? logo;
   final String status;
   final bool waking;
   final String name;
   final bool ps5;
 
+  /// Step reached (0–1) and the value of the next one.
+  final double progress;
+  final double ceiling;
+
   @override
   State<_Connecting> createState() => _ConnectingState();
 }
 
+/// Loading screen in the spirit of Apple's: the game's artwork, its logo,
+/// a thin progress bar and one line of text.
 class _ConnectingState extends State<_Connecting> with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))
-    ..repeat();
+  late final Ticker _ticker = createTicker(_tick)..start();
+  final _started = DateTime.now();
+  DateTime _stepAt = DateTime.now();
+  double _shown = 0;
+
+  @override
+  void didUpdateWidget(covariant _Connecting old) {
+    super.didUpdateWidget(old);
+    if (old.progress != widget.progress) _stepAt = DateTime.now();
+  }
+
+  void _tick(Duration _) {
+    // creep towards the next step while waiting, never reaching it
+    final waited = DateTime.now().difference(_stepAt).inMilliseconds / 1000;
+    final span = math.max(0.0, widget.ceiling - widget.progress);
+    final goal = widget.progress + span * 0.9 * (1 - math.exp(-waited / 9));
+    final next = _shown + (goal - _shown) * 0.06;
+    if ((next - _shown).abs() > 0.0005 || DateTime.now().difference(_started).inMilliseconds % 1000 < 20) {
+      setState(() => _shown = next);
+    }
+  }
 
   @override
   void dispose() {
-    _pulse.dispose();
+    _ticker.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.waking ? G.orange : G.accent;
     final art = widget.art;
-    return AuroraBackground(
+    final logo = widget.logo;
+    final elapsed = DateTime.now().difference(_started).inSeconds;
+    return ColoredBox(
+      color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
         children: [
           if (art != null) ...[
-            Transform.scale(scale: 1.1, child: GameImage(url: art, blur: 24, opacity: 0.6)),
-            const ColoredBox(color: Color(0x88000000)),
-          ],
+            // slow zoom, like the Apple TV screensaver
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: 1.04, end: 1.14),
+              duration: const Duration(seconds: 40),
+              builder: (context, s, child) => Transform.scale(scale: s, child: child),
+              child: GameImage(url: art, blur: 18, opacity: 0.55),
+            ),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  radius: 1.1,
+                  colors: [Color(0x66000000), Color(0xE6000000)],
+                ),
+              ),
+            ),
+          ] else
+            const AuroraBackground(child: SizedBox.expand()),
           Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 180,
-                  height: 180,
-                  child: AnimatedBuilder(
-                    animation: _pulse,
-                    builder: (context, _) => Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        for (var i = 0; i < 2; i++)
-                          Builder(
-                            builder: (context) {
-                              final t = (_pulse.value + i * 0.5) % 1.0;
-                              return Opacity(
-                                opacity: (1 - t) * 0.6,
-                                child: Container(
-                                  width: 96 + 84 * t,
-                                  height: 96 + 84 * t,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: color, width: 2),
-                                  ),
-                                ),
-                              );
-                            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    height: 96,
+                    child: logo != null && !widget.waking
+                        ? Image(
+                            image: gameImageProvider(logo),
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.medium,
+                            errorBuilder: (_, _, _) => _icon(),
+                          )
+                        : _icon(),
+                  ),
+                  const SizedBox(height: 34),
+                  // the bar
+                  SizedBox(
+                    width: 260,
+                    height: 5,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: Stack(
+                        children: [
+                          const Positioned.fill(child: ColoredBox(color: Color(0x33FFFFFF))),
+                          FractionallySizedBox(
+                            widthFactor: _shown.clamp(0.0, 1.0),
+                            child: const ColoredBox(color: Colors.white, child: SizedBox.expand()),
                           ),
-                        GlassPanel(
-                          radius: 48,
-                          tint: color,
-                          tintStrength: 0.35,
-                          child: SizedBox(
-                            width: 96,
-                            height: 96,
-                            child: Icon(
-                              widget.waking ? Icons.power_settings_new_rounded : Icons.sports_esports_rounded,
-                              size: 44,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 26),
-                Text(widget.name, style: G.title),
-                const SizedBox(height: 8),
-                Text(widget.status, style: G.callout),
-                if (Platform.isAndroid) ...[
-                  const SizedBox(height: 26),
-                  GlassPanel(
-                    radius: 20,
-                    shadow: false,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.gamepad_rounded, size: 18, color: G.secondary),
-                        const SizedBox(width: 8),
-                        Text('Astuce : une manette Bluetooth offre la meilleure expérience', style: G.caption),
-                      ],
+                  const SizedBox(height: 18),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 300),
+                    child: Text(
+                      widget.status,
+                      key: ValueKey(widget.status),
+                      textAlign: TextAlign.center,
+                      style: G.callout.copyWith(color: Colors.white.withValues(alpha: 0.85)),
                     ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${widget.name}${elapsed >= 5 ? ' · $elapsed s' : ''}',
+                    style: G.caption.copyWith(color: Colors.white.withValues(alpha: 0.45)),
                   ),
                 ],
-              ],
+              ),
             ),
           ),
         ],
       ),
     );
   }
+
+  Widget _icon() => Icon(
+    widget.waking ? Icons.power_settings_new_rounded : Icons.sports_esports_rounded,
+    size: 64,
+    color: Colors.white.withValues(alpha: 0.9),
+  );
 }
 
 class _Ended extends StatelessWidget {

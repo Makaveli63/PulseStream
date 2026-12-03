@@ -348,6 +348,12 @@ void pb_video_stop(void)
 	chiaki_mutex_unlock(&v->frame_mutex);
 }
 
+static void keep_buffer(void *opaque, uint8_t *data)
+{
+	(void)opaque;
+	(void)data;
+}
+
 static void present_frame(PBVideo *v, AVFrame *src)
 {
 	int w = src->width, h = src->height;
@@ -403,9 +409,15 @@ static void present_frame(PBVideo *v, AVFrame *src)
 	dst->height = h;
 	dst->data[0] = v->back;
 	dst->linesize[0] = w * 4;
+	// sws_scale_frame() allocates a buffer of its own when the frame has
+	// none (recent FFmpeg): our image would then stay black. Wrap ours.
+	dst->buf[0] = av_buffer_create(v->back, v->back_cap, keep_buffer, NULL, 0);
+	if(!dst->buf[0])
+		return;
 	int sr = sws_scale_frame(v->sws, dst, src);
-	dst->data[0] = NULL;
-	if(sr < 0)
+	bool ours = dst->data[0] == v->back;
+	av_frame_unref(dst);
+	if(sr < 0 || !ours)
 		return;
 #ifdef _WIN32
 	if(gpu)
