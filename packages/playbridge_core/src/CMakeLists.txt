@@ -224,6 +224,7 @@ if(PB_ENABLE_CLOUD)
 	set_target_properties(pscloud PROPERTIES C_VISIBILITY_PRESET hidden OUTPUT_NAME pscloud)
 	if(MSVC)
 		target_compile_definitions(pscloud PRIVATE _CRT_SECURE_NO_WARNINGS)
+		target_include_directories(pscloud PRIVATE "${PSC_DIR}/compat/msvc") # <strings.h>
 	endif()
 	if(ANDROID)
 		find_library(PSC_LIB_LOG log)
