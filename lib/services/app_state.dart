@@ -387,6 +387,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     _psnSub ??= core.psnDevices.listen((list) {
       psnDevicesLoading = false;
+      if (list.error != null && psnDevices.isNotEmpty) {
+        notifyListeners();
+        return; // keep the list already fetched
+      }
       psnDevices = list.devices;
       _linkConsolesToPsn();
       psnDevicesError = list.error == null ? null : 'Impossible de récupérer vos consoles (${list.error}).';
@@ -397,12 +401,61 @@ class AppState extends ChangeNotifier {
       _resolveArt(c);
     }
     try {
-      core.listPsnDevices(await psnAccessToken());
+      final token = await psnAccessToken();
+      // Fetched by Dart first (system certificates, longer timeout, retries:
+      // the native request gives up after 5 s, too short on mobile data),
+      // the native core only as a fallback.
+      final list = await _fetchPsnDevices(token);
+      if (list != null) {
+        psnDevicesLoading = false;
+        psnDevices = list;
+        psnDevicesError = null;
+        _linkConsolesToPsn();
+        notifyListeners();
+        return;
+      }
+      core.listPsnDevices(token);
     } catch (e) {
       psnDevicesLoading = false;
       psnDevicesError = e.toString();
       notifyListeners();
     }
+  }
+
+  Future<List<PsnDevice>?> _fetchPsnDevices(String token) async {
+    const url = 'https://web.np.playstation.com/api/cloudAssistedNavigation/v2/users/me/clients'
+        '?platform=PS5&includeFields=device&limit=10&offset=0';
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+      try {
+        final req = await client.getUrl(Uri.parse(url));
+        req.headers.set('Authorization', 'Bearer $token');
+        req.headers.set('Accept-Language', 'jp');
+        final res = await req.close().timeout(const Duration(seconds: 15));
+        final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 15));
+        if (res.statusCode != 200) {
+          logs.add(LogLine(2, 'Consoles PSN : HTTP ${res.statusCode}'));
+          if (res.statusCode == 401 || res.statusCode == 403) return null;
+          continue;
+        }
+        final clients = (jsonDecode(body) as Map<String, dynamic>)['clients'] as List? ?? const [];
+        return [
+          for (final c in clients.whereType<Map>())
+            PsnDevice.fromJson({
+              'name': (c['device'] as Map?)?['name'] as String? ?? 'PlayStation',
+              'duid': c['duid'] as String? ?? '',
+              'ps5': true,
+              'remoteplay': ((c['device'] as Map?)?['enabledFeatures'] as List? ?? const []).contains('remotePlay'),
+            }),
+        ];
+      } catch (e) {
+        logs.add(LogLine(2, 'Consoles PSN, essai ${attempt + 1} : $e'));
+        await Future.delayed(Duration(seconds: 1 + attempt * 2));
+      } finally {
+        client.close(force: true);
+      }
+    }
+    return null;
   }
 
   /// Last game played on the PSN account (shown when nothing else is known).
