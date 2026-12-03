@@ -255,6 +255,9 @@ endif()
 if(MSVC)
 	target_compile_definitions(playbridge_core PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
+if(WIN32)
+	target_link_libraries(playbridge_core PRIVATE winmm) # timeBeginPeriod
+endif()
 
 install(TARGETS playbridge_core
 	RUNTIME DESTINATION bin

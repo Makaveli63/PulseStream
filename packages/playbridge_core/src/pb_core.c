@@ -20,6 +20,8 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
+#include <timeapi.h>
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -824,6 +826,19 @@ static void stats_reset(void)
 
 static bool session_video_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
 {
+#ifdef _WIN32
+	// This runs on chiaki's receive thread. On a 4-core PC busy decoding and
+	// converting 1080p, a normal-priority receive thread misses its turn and
+	// the socket drops packets (blocky picture). Network first.
+	static DWORD boosted_thread = 0;
+	if(boosted_thread != GetCurrentThreadId())
+	{
+		boosted_thread = GetCurrentThreadId();
+		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+		timeBeginPeriod(1);
+		CHIAKI_LOGI(&pb_log, "Receive thread priority raised");
+	}
+#endif
 	chiaki_mutex_lock(&g_stats_mutex);
 	g_stats.bytes += buf_size;
 	g_stats.frames_lost += frames_lost;
