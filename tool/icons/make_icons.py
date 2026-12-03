@@ -36,17 +36,35 @@ def mirror(pts):
     return d + 'Z'
 
 
-# Outlines traced from a front photo of the controller (tool/icons/trace.py),
-# made symmetric and smoothed.
-SILHOUETTE = 'M159.7 131.4 C153.8 140.7 147.4 154.2 138.8 175.5 C130.2 196.8 117.0 230.7 108.3 259.3 C99.6 287.9 92.2 319.9 86.7 347.0 C81.2 374.1 77.5 396.6 75.1 421.9 C72.6 447.2 71.4 475.2 72.0 498.8 C72.6 522.4 75.8 547.2 78.6 563.7 C81.4 580.2 84.3 587.4 89.0 598.1 C93.7 608.8 99.9 620.8 106.8 627.8 C113.7 634.8 117.6 636.7 130.3 640.2 C143.0 643.7 172.4 647.7 183.2 648.7 C193.9 649.7 188.3 655.7 194.8 646.4 C201.3 637.1 210.7 619.4 222.3 592.7 C233.9 566.0 254.9 506.8 264.4 486.1 C273.8 465.4 274.4 473.5 279.0 468.7 C283.6 463.9 284.8 460.9 292.2 457.5 C299.6 454.1 311.8 448.9 323.5 448.2 C335.2 447.5 310.2 452.4 362.5 453.2 C414.8 454.0 586.1 454.0 637.1 453.2 C688.1 452.4 659.1 448.4 668.4 448.2 C677.7 447.9 685.5 449.4 693.1 451.7 C700.7 454.0 706.8 456.1 714.0 462.1 C721.2 468.2 725.8 466.2 736.4 488.0 C747.0 509.8 766.0 566.3 777.4 592.7 C788.8 619.1 798.3 637.1 804.8 646.4 C811.3 655.7 805.6 649.7 816.4 648.7 C827.1 647.7 856.0 644.2 869.3 640.2 C882.5 636.2 888.2 633.9 895.9 624.7 C903.6 615.6 910.8 599.8 915.6 585.3 C920.4 570.8 922.5 557.9 924.5 537.4 C926.5 516.9 928.2 486.3 927.6 462.1 C927.0 437.9 925.0 418.3 921.0 392.2 C917.0 366.1 910.9 334.2 903.7 305.3 C896.5 276.4 888.2 247.3 877.8 218.7 C867.4 190.1 850.3 150.3 841.5 133.8 C832.7 117.3 828.7 124.0 825.2 119.9 C821.7 115.8 822.5 112.3 820.6 109.4 C818.7 106.5 819.6 105.8 814.0 102.5 C808.4 99.2 797.7 93.1 787.0 89.7 C776.3 86.3 761.5 82.8 749.9 82.0 C738.3 81.2 724.1 83.5 717.5 84.7 C710.9 85.9 712.8 87.0 710.5 89.3 C708.2 91.6 706.5 96.5 704.0 98.6 C701.5 100.7 709.5 102.7 695.8 101.7 C682.1 100.7 644.6 94.8 621.7 92.8 C598.8 90.8 595.1 90.0 558.3 89.7 C521.5 89.5 443.5 89.3 401.1 91.3 C358.7 93.3 321.4 100.5 303.8 101.7 C286.2 102.9 298.1 100.7 295.7 98.6 C293.2 96.5 291.4 91.6 289.1 89.3 C286.8 87.0 288.7 85.9 282.1 84.7 C275.5 83.5 259.6 81.7 249.7 82.0 C239.8 82.3 232.1 84.0 222.6 86.6 C213.1 89.2 199.8 94.4 192.9 97.8 C186.0 101.2 184.0 103.0 180.9 106.7 C177.8 110.4 177.9 115.8 174.4 119.9 C170.9 124.0 165.6 122.1 159.7 131.4 Z'
-CHASSIS = 'M139.2 639.0 C139.1 640.9 140.2 645.0 142.3 647.1 C144.4 649.2 148.0 650.4 152.0 651.4 C156.0 652.4 159.4 653.0 166.3 653.3 C173.2 653.5 187.4 654.2 193.7 652.9 C200.0 651.6 199.2 654.8 204.1 645.6 C209.0 636.4 218.6 607.4 223.0 597.7 C227.4 588.0 228.7 591.3 230.4 587.6 C232.1 583.9 231.6 579.2 233.1 575.7 C234.6 572.2 238.0 570.1 239.3 566.8 C240.6 563.4 239.0 561.5 240.8 555.6 C242.6 549.7 243.8 542.6 250.1 531.6 C256.4 520.6 273.2 499.3 278.7 489.5 C284.2 479.7 278.3 478.6 283.3 472.9 C288.3 467.2 302.2 458.9 308.8 455.5 C315.4 452.1 314.9 452.1 323.1 452.4 C331.3 452.7 346.6 456.5 357.8 457.1 C369.0 457.8 378.5 455.5 390.3 456.3 C402.1 457.1 398.8 460.8 428.9 461.7 C459.0 462.6 540.6 462.6 570.7 461.7 C600.8 460.8 597.4 457.1 609.3 456.3 C621.1 455.5 629.9 457.8 641.8 457.1 C653.6 456.5 671.5 452.3 680.4 452.4 C689.3 452.5 689.1 454.1 695.1 457.5 C701.1 460.9 712.0 467.6 716.3 472.9 C720.6 478.2 715.2 479.2 721.0 489.5 C726.8 499.8 745.8 525.5 751.1 534.7 C756.4 543.9 751.7 541.3 753.0 544.8 C754.3 548.3 757.6 551.9 758.8 555.6 C760.0 559.3 759.1 563.4 760.4 566.8 C761.7 570.1 765.0 572.2 766.5 575.7 C768.0 579.2 767.5 583.9 769.2 587.6 C770.9 591.3 772.2 588.0 776.6 597.7 C781.0 607.4 790.6 636.4 795.5 645.6 C800.4 654.8 799.6 651.6 805.9 652.9 C812.2 654.2 825.9 653.8 833.4 653.3 C840.9 652.8 846.6 651.9 851.1 650.2 C855.6 648.5 859.0 645.5 860.4 643.3 C861.8 641.1 861.9 639.0 859.2 637.1 C856.5 635.2 847.8 634.7 844.2 631.7 C840.6 628.7 844.5 639.4 837.6 618.9 C830.7 598.4 818.0 546.7 802.8 508.8 C787.6 470.9 765.4 425.9 746.4 391.4 C727.4 356.9 701.2 319.8 688.9 301.8 C676.5 283.8 676.2 288.9 672.3 283.6 C668.4 278.3 667.4 272.8 665.3 270.1 C663.2 267.4 665.0 267.8 659.5 267.4 C654.0 267.0 638.4 266.1 632.1 267.8 C625.8 269.5 625.4 275.8 621.7 277.5 C618.0 279.2 612.9 277.2 609.7 278.2 C606.6 279.2 605.9 282.3 602.8 283.6 C599.6 284.9 602.5 285.9 590.8 286.0 C579.1 286.1 545.0 285.9 532.8 284.4 C520.6 282.8 526.3 278.0 517.8 276.7 C509.3 275.4 490.3 275.4 481.8 276.7 C473.3 278.0 479.0 282.8 466.8 284.4 C454.6 285.9 420.5 286.1 408.8 286.0 C397.1 285.9 400.0 284.9 396.9 283.6 C393.8 282.3 393.1 279.2 389.9 278.2 C386.7 277.2 381.6 279.2 377.9 277.5 C374.2 275.8 374.6 269.2 367.5 267.8 C360.4 266.4 342.1 266.4 335.4 269.0 C328.7 271.6 331.4 278.1 327.3 283.6 C323.2 289.1 314.3 297.0 310.7 301.8 C307.1 306.6 308.8 307.7 305.7 312.2 C302.6 316.7 300.9 315.6 292.2 328.8 C283.4 342.0 269.1 361.4 253.2 391.4 C237.3 421.4 212.0 470.9 196.8 508.8 C181.6 546.7 169.1 598.2 162.0 618.9 C154.9 639.6 157.5 630.0 154.3 632.8 C151.2 635.6 145.6 634.5 143.1 635.5 C140.6 636.5 139.3 637.1 139.2 639.0 Z'
+# Outlines drawn over a front photo of the controller (tool/icons/trace.py
+# gives the raw traced outline used as a guide).
+SILHOUETTE = mirror([
+    ('M', (500, 90)),
+    ('C', (420, 90), (350, 92), (302, 100)),
+    ('C', (272, 82), (214, 78), (184, 100)),
+    ('C', (148, 124), (128, 172), (112, 232)),
+    ('C', (94, 302), (74, 400), (72, 500)),
+    ('C', (70, 584), (88, 642), (140, 652)),
+    ('C', (172, 658), (194, 648), (208, 628)),
+    ('C', (234, 588), (256, 512), (282, 472)),
+    ('C', (298, 450), (320, 446), (346, 448)),
+    ('L', (500, 452)),
+])
+CHASSIS = mirror([
+    ('M', (500, 258)),
+    ('L', (366, 258)),
+    ('C', (334, 258), (314, 276), (300, 300)),
+    ('C', (272, 346), (236, 430), (206, 516)),
+    ('C', (184, 580), (162, 640), (146, 720)),
+    ('L', (500, 720)),
+])
 TOUCHPAD = mirror([
-    ('M', (500, 84)),
-    ('L', (346, 86)),
-    ('C', (334, 87), (330, 96), (331, 106)),
-    ('L', (346, 252)),
-    ('C', (348, 268), (360, 276), (378, 276)),
-    ('C', (430, 280), (470, 282), (500, 282)),
+    ('M', (500, 97)),
+    ('C', (440, 97), (390, 98), (346, 102)),
+    ('C', (336, 103), (332, 110), (333, 120)),
+    ('L', (347, 244)),
+    ('C', (349, 258), (358, 266), (374, 266)),
+    ('C', (420, 268), (464, 269), (500, 269)),
 ])
 
 
@@ -62,39 +80,40 @@ def palm(x, y, h, lean, col, op):
         side = 1 if math.cos(a) >= 0 else -1
         ex, ey = tx + math.cos(a) * L, ty + math.sin(a) * L * 0.35 + L * 0.42
         mx, my = tx + math.cos(a) * L * 0.55, ty + math.sin(a) * L * 0.55 - L * 0.16
-        nx, ny = -math.sin(a) * L * 0.09, math.cos(a) * L * 0.09
+        nx, ny = -math.sin(a) * L * 0.15, math.cos(a) * L * 0.15
         out.append(f'<path d="M{tx:.1f} {ty:.1f} Q{mx - nx:.1f} {my - ny - L * 0.05:.1f} {ex:.1f} {ey:.1f} '
                    f'Q{mx + nx:.1f} {my + ny + L * 0.05:.1f} {tx:.1f} {ty:.1f} Z"/>')
     return f'<g fill="{col}" fill-opacity="{op}">{"".join(out)}</g>'
 
 
-def frond(x, y, ang, length, col, op, w=5):
-    out, pts, n = [], [], 18
+def frond(x, y, ang, length, col, op):
+    """A palm frond: a curved rib with filled, tapered leaflets."""
+    out, pts, n = [], [], 16
     a = math.radians(ang)
     for i in range(n + 1):
         t = i / n
-        b = a + 0.45 * t * t
+        b = a + 0.5 * t * t
         pts.append((x + math.cos(b) * length * t, y + math.sin(b) * length * t, b))
     out.append('<path d="M' + ' L'.join(f'{p[0]:.1f} {p[1]:.1f}' for p in pts) +
-               f'" stroke="{col}" stroke-opacity="{op}" stroke-width="{w * 1.4:.1f}" fill="none" stroke-linecap="round"/>')
-    for i, (px, py, pa) in enumerate(pts[2:-1], 2):
+               f'" stroke="{col}" stroke-width="4" fill="none" stroke-linecap="round"/>')
+    for i, (px, py, pa) in enumerate(pts[1:-1], 1):
         t = i / n
-        L = length * 0.55 * math.sin(math.pi * min(1, t * 1.1)) + 20
-        for s in (1, -1):
-            la = pa + s * (0.55 + 0.25 * t)
-            ex, ey = px + math.cos(la) * L, py + math.sin(la) * L + 0.25 * L
-            cx, cy = px + math.cos(pa + s * 0.35) * L * 0.55, py + math.sin(pa + s * 0.35) * L * 0.55
-            out.append(f'<path d="M{px:.1f} {py:.1f} Q{cx:.1f} {cy:.1f} {ex:.1f} {ey:.1f}" stroke="{col}" '
-                       f'stroke-opacity="{op}" stroke-width="{w:.1f}" fill="none" stroke-linecap="round"/>')
-    return '\n'.join(out)
+        L = length * 0.42 * math.sin(math.pi * min(1, 0.15 + t)) + 14
+        for sgn in (1, -1):
+            la = pa + sgn * (0.62 + 0.2 * t)
+            ex, ey = px + math.cos(la) * L, py + math.sin(la) * L
+            mx, my = px + math.cos(la - sgn * 0.12) * L * 0.5, py + math.sin(la - sgn * 0.12) * L * 0.5
+            nx, ny = -math.sin(la) * 4, math.cos(la) * 4
+            out.append(f'<path d="M{px:.1f} {py:.1f} Q{mx + nx:.1f} {my + ny:.1f} {ex:.1f} {ey:.1f} '
+                       f'Q{mx - nx:.1f} {my - ny:.1f} {px:.1f} {py:.1f} Z"/>')
+    return f'<g fill="{col}" fill-opacity="1" opacity="{op}">' + ''.join(out) + '</g>'
 
 
 def engraving(dark, light, op):
-    """Palm leaves cut into the shell: a dark groove with a light lip."""
-    fr = [(40, 150, 25, 330), (960, 150, 155, 330), (70, 560, -75, 300), (930, 560, 255, 300),
-          (230, 80, 70, 200), (770, 80, 110, 200)]
+    """Palm fronds etched into the shell: a light, matte pattern."""
+    fr = [(60, 140, 40, 300), (120, 640, -70, 330), (940, 140, 140, 300), (880, 640, 250, 330)]
     g1 = ''.join(frond(x, y, a, l, dark, op) for x, y, a, l in fr)
-    g2 = ''.join(frond(x, y + 2.5, a, l, light, op * 0.6) for x, y, a, l in fr)
+    g2 = ''.join(frond(x, y - 2, a, l, light, op * 0.5) for x, y, a, l in fr)
     return f'<g>{g2}</g><g>{g1}</g>'
 
 
@@ -140,8 +159,8 @@ def controller(theme):
   <ellipse cx="500" cy="700" rx="380" ry="38" fill="#000" opacity="{t['shadow']}" filter="url(#ground)"/>
   <!-- shoulder buttons -->
   <g filter="url(#raise)">
-    <path d="M168 118 C176 88 214 74 262 74 C284 74 296 84 296 100 L296 116 Z" fill="url(#shellGrad)"/>
-    <path d="M832 118 C824 88 786 74 738 74 C716 74 704 84 704 100 L704 116 Z" fill="url(#shellGrad)"/>
+    <path d="M190 110 C198 84 226 70 256 70 C280 70 292 80 294 100 L294 112 Z" fill="url(#shellGrad)"/>
+    <path d="M810 110 C802 84 774 70 744 70 C720 70 708 80 706 100 L706 112 Z" fill="url(#shellGrad)"/>
   </g>
   <!-- body -->
   <g filter="url(#raise)">
@@ -158,18 +177,20 @@ def controller(theme):
   <!-- rim highlight -->
   <path d="{SILHOUETTE}" fill="none" stroke="#fff" stroke-opacity="{t['rim']}" stroke-width="3"/>
   <!-- touchpad -->
-  <g filter="url(#raise)"><path d="{TOUCHPAD}" fill="url(#padGrad)"/></g>
+  <path d="{TOUCHPAD}" fill="#000" opacity=".35" transform="translate(0 4)" filter="url(#soft4)"/>
+  <path d="{TOUCHPAD}" fill="url(#padGrad)"/>
   <path d="{TOUCHPAD}" fill="url(#padGloss)"/>
+  <path d="{TOUCHPAD}" fill="none" stroke="#fff" stroke-opacity="{t['pad_edge']}" stroke-width="2"/>
   <clipPath id="padClip"><path d="{TOUCHPAD}"/></clipPath>
   <g clip-path="url(#padClip)">
-    {palm(470, 290, 178, -18, t['palm'], t['palm_op'])}{palm(538, 290, 150, 16, t['palm'], t['palm_op'])}
+    {palm(474, 272, 142, -14, t['palm'], t['palm_op'])}{palm(536, 272, 118, 12, t['palm'], t['palm_op'])}
   </g>
   <!-- light bars -->
-  <path d="M333 110 L348 254" stroke="#4F7BFF" stroke-width="9" stroke-linecap="round" filter="url(#lightGlow)"/>
-  <path d="M667 110 L652 254" stroke="#4F7BFF" stroke-width="9" stroke-linecap="round" filter="url(#lightGlow)"/>
-  <path d="M333 110 L348 254 M667 110 L652 254" stroke="#BFD4FF" stroke-width="3" stroke-linecap="round"/>
+  <path d="M336 112 L349 248" stroke="#4F7BFF" stroke-width="9" stroke-linecap="round" filter="url(#lightGlow)"/>
+  <path d="M664 112 L651 248" stroke="#4F7BFF" stroke-width="9" stroke-linecap="round" filter="url(#lightGlow)"/>
+  <path d="M336 112 L349 248 M664 112 L651 248" stroke="#BFD4FF" stroke-width="3" stroke-linecap="round"/>
   <!-- speaker -->
-  <g fill="#000" opacity=".55">{''.join(f'<circle cx="{458 + 14 * i}" cy="{298 + 11 * j}" r="3.2"/>' for i in range(7) for j in range(2))}</g>
+  <g fill="#000" opacity=".55">{''.join(f'<circle cx="{458 + 14 * i}" cy="{290 + 11 * j}" r="3.2"/>' for i in range(7) for j in range(2))}</g>
   {stick(353, 364)}{stick(647, 364)}
   <!-- centre button and mic -->
   <circle cx="500" cy="364" r="16" fill="url(#btn)" filter="url(#raise)"/>
@@ -239,11 +260,11 @@ def make(bg, theme, txt, glow=False):
 
 
 BLACK = dict(shell=[(0, '#26262C'), (0.5, '#141418'), (1, '#060608')], pad=[(0, '#1E1E24'), (1, '#0C0C0F')],
-             pad_gloss=.12, groove='#000000', lip='#FFFFFF', engrave_op=.16, rim=.08, top_light=.06,
-             btn=('#26262D', '#09090C'), sym='#F0B0EE', shadow=.6, spec=.22, palm='#3A3A46', palm_op=.55)
+             pad_gloss=.12, groove='#000000', lip='#FFFFFF', engrave_op=.1, rim=.08, top_light=.06,
+             btn=('#26262D', '#09090C'), sym='#F0B0EE', shadow=.6, spec=.22, palm='#6A6A7A', palm_op=.45, pad_edge=.10)
 WHITE = dict(shell=[(0, '#FFFFFF'), (0.55, '#ECECF2'), (1, '#C9CAD6')], pad=[(0, '#FFFFFF'), (1, '#E6E7EE')],
-             pad_gloss=.5, groove='#6A6F86', lip='#FFFFFF', engrave_op=.24, rim=.5, top_light=.25,
-             btn=('#FFFFFF', '#D5D6E0'), sym='#C77AD8', shadow=.45, spec=.25, palm='#B9BBCB', palm_op=.6)
+             pad_gloss=.5, groove='#6A6F86', lip='#FFFFFF', engrave_op=.12, rim=.5, top_light=.25,
+             btn=('#FFFFFF', '#D5D6E0'), sym='#C77AD8', shadow=.45, spec=.25, palm='#9EA1B6', palm_op=.55, pad_edge=.8)
 SUNSET = [(0, '#7E4FB3'), (0.5, '#DD6A9F'), (1, '#F5A863')]
 
 VARIANTS = {
