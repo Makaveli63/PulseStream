@@ -686,6 +686,38 @@ class PulseStreamCore {
       return const [];
     }
   }
+  /// Android: session kept alive in the background by a foreground service.
+  /// [until] = null while on screen, else the countdown end.
+  Future<void> keepAlive(bool on, {String title = 'PulseStream', DateTime? until}) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod('keepAlive', {
+        'on': on,
+        'title': title,
+        'until': until?.millisecondsSinceEpoch ?? 0,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> requestNotifications() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod('requestNotifications');
+    } catch (_) {}
+  }
+
+  /// "Déconnecter" tapped in the background notification.
+  void Function()? onKeepAliveQuit;
+  bool _handlerSet = false;
+  void listenNative() {
+    if (_handlerSet) return;
+    _handlerSet = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'keepAliveQuit') onKeepAliveQuit?.call();
+      return null;
+    });
+  }
+
   Future<void> setKeepScreenOn(bool on) => _channel.invokeMethod('setKeepScreenOn', on);
   Future<void> setGamepadCapture(bool on) => _channel.invokeMethod('setGamepadCapture', on);
   Future<void> setSwapConfirm(bool on) async {

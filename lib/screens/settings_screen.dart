@@ -300,6 +300,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     'Coupé pendant le micro.',
                 trailing: GlassSwitch(value: s.spatialAudio, onChanged: (v) => _update(() => s.spatialAudio = v)),
               ),
+            if (Platform.isAndroid)
+              _segmentRow<int>(
+                'Partie en arrière-plan',
+                s.backgroundMinutes,
+                AppSettings.backgroundChoices,
+                (m) => m == 0 ? 'Non' : '$m min',
+                (v) => _update(() => s.backgroundMinutes = v),
+                subtitle: 'La session reste ouverte quand vous quittez l\'appli, '
+                    'avec le temps restant dans la notification',
+              ),
             GlassRow(
               title: 'Tampon audio maximum',
               subtitle: 'Le son démarre plus bas et ne monte jusqu\'ici qu\'en cas de coupure',

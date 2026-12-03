@@ -42,6 +42,7 @@ class AppSettings {
     s.volume = (j['volume'] as num?)?.toDouble() ?? 1.0;
     s.audioBufferMs = j['audio_buffer'] as int? ?? 60;
     s.spatialAudio = j['spatial_audio'] as bool? ?? true;
+    s.backgroundMinutes = j['background_minutes'] as int? ?? 5;
     s.touchControls = j['touch_controls'] as bool?;
     s.touchOpacity = (j['touch_opacity'] as num?)?.toDouble() ?? 0.55;
     s.rumble = j['rumble'] as bool? ?? true;
@@ -125,6 +126,10 @@ class AppSettings {
 
   /// iPhone/iPad: Spatial Audio with AirPods / Beats (head tracking).
   bool spatialAudio = true;
+
+  /// Android: minutes the session stays alive in the background (0 = off).
+  int backgroundMinutes = 5;
+  static const backgroundChoices = [0, 1, 3, 5, 10, 15, 30];
 
   /// null = automatic (on for phones/tablets, off on desktop)
   bool? touchControls;
@@ -279,6 +284,7 @@ class AppSettings {
     'volume': volume,
     'audio_buffer': audioBufferMs,
     'spatial_audio': spatialAudio,
+    'background_minutes': backgroundMinutes,
     'touch_controls': touchControls,
     'touch_opacity': touchOpacity,
     'rumble': rumble,

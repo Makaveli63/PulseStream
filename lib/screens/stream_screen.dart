@@ -39,7 +39,7 @@ class StreamScreen extends StatefulWidget {
   State<StreamScreen> createState() => _StreamScreenState();
 }
 
-class _StreamScreenState extends State<StreamScreen> {
+class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver {
   final state = AppState.instance;
   final _keyboard = KeyboardInput();
   final _focus = FocusNode();
@@ -99,8 +99,42 @@ class _StreamScreenState extends State<StreamScreen> {
       }
       _applyOrientation();
     });
+    WidgetsBinding.instance.addObserver(this);
+    core.listenNative();
+    core.onKeepAliveQuit = _quitFromBackground;
     _enterStreamMode();
     _start();
+  }
+
+  // ---- Android: session kept alive in the background (countdown)
+  Timer? _bgTimer;
+  bool _keepAliveOn = false;
+
+  bool get _keepAliveWanted => Platform.isAndroid && state.settings.backgroundMinutes > 0;
+
+  void _quitFromBackground() {
+    _bgTimer?.cancel();
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (!_keepAliveWanted || !_keepAliveOn) return;
+    if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden) {
+      if (_bgTimer != null) return;
+      final minutes = state.settings.backgroundMinutes;
+      final until = DateTime.now().add(Duration(minutes: minutes));
+      core.keepAlive(true, title: widget.name, until: until);
+      state.logs.add(LogLine(3, 'Arrière-plan : session gardée $minutes min'));
+      _bgTimer = Timer(Duration(minutes: minutes), () {
+        state.logs.add(LogLine(3, 'Arrière-plan : temps écoulé, déconnexion'));
+        _quitFromBackground();
+      });
+    } else if (s == AppLifecycleState.resumed) {
+      _bgTimer?.cancel();
+      _bgTimer = null;
+      core.keepAlive(true, title: widget.name);
+    }
   }
 
   // ---- super résolution (adaptive sharpening shader over the video)
@@ -203,6 +237,12 @@ class _StreamScreenState extends State<StreamScreen> {
       if (line != null) state.logs.add(LogLine(3, line));
     }
     await core.setKeepScreenOn(true);
+    if (_keepAliveWanted) {
+      // started while visible: Android 12+ refuses it from the background
+      await core.requestNotifications();
+      await core.keepAlive(true, title: widget.name);
+      _keepAliveOn = true;
+    }
     GamepadNav.paused = true;
     await core.setGamepadCapture(true);
   }
@@ -223,6 +263,10 @@ class _StreamScreenState extends State<StreamScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _bgTimer?.cancel();
+    if (core.onKeepAliveQuit == _quitFromBackground) core.onKeepAliveQuit = null;
+    if (_keepAliveOn) core.keepAlive(false);
     if (_nativeFsr) core.setFsr(0, 0, 0);
     if (Platform.isWindows) core.setFrameGeneration(false);
     if (Platform.isIOS) core.setFrameGenerationApple(false);

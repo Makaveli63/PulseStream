@@ -51,11 +51,16 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
         channel = MethodChannel(binding.binaryMessenger, "playbridge_core")
         channel.setMethodCallHandler(this)
         PlaybridgeNative // loads libplaybridge_core.so early
+        PlaybridgeKeepAlive.onQuit = {
+            Handler(Looper.getMainLooper()).post { channel.invokeMethod("keepAliveQuit", null) }
+        }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         setGyro(false)
         disposeVideo()
+        PlaybridgeKeepAlive.onQuit = null
+        PlaybridgeKeepAlive.stop(context)
         channel.setMethodCallHandler(null)
     }
 
@@ -170,6 +175,25 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 val right = call.argument<Int>("right") ?: 0
                 val phone = call.argument<Boolean>("phone") ?: false
                 PlaybridgeGamepad.rumble(context, left, right, phone)
+                result.success(null)
+            }
+            "keepAlive" -> {
+                // {on, title, until}: until = 0 on screen, > 0 countdown end (ms)
+                val on = call.argument<Boolean>("on") ?: false
+                if (on) {
+                    PlaybridgeKeepAlive.show(context, call.argument<String>("title") ?: "PulseStream",
+                        (call.argument<Number>("until") ?: 0).toLong())
+                } else {
+                    PlaybridgeKeepAlive.stop(context)
+                }
+                result.success(null)
+            }
+            "requestNotifications" -> {
+                val act = activity
+                if (Build.VERSION.SDK_INT >= 33 && act != null &&
+                    context.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+                    act.requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), NOTIF_REQUEST)
+                }
                 result.success(null)
             }
             "setFullscreen" -> result.success(null) // handled by SystemChrome in Dart
@@ -298,5 +322,6 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
 
     private companion object {
         const val MIC_REQUEST = 0x5053
+        const val NOTIF_REQUEST = 0x5054
     }
 }

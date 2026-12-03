@@ -3,4 +3,17 @@
   <!-- voice chat with the console -->
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <!-- session kept alive in the background, with a countdown notification -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+  <application>
+    <service
+      android:name="com.playbridge.playbridge_core.PlaybridgeKeepAlive"
+      android:exported="false"
+      android:stopWithTask="false"
+      android:foregroundServiceType="mediaPlayback" />
+  </application>
 </manifest>
