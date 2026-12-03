@@ -1,5 +1,5 @@
 # Outline of the controller from a front photo on a white background:
-# Fourier-smoothed (extra smooth along the top), exactly symmetric.
+# Fourier-smoothed, exactly symmetric; the top edge is drawn from the photo geometry.
 # Usage: python3 tool/icons/trace.py photo.jpg [harmonics]  -> sil_f.txt (SVG path)
 import cv2, numpy as np, sys
 P=12
@@ -45,6 +45,17 @@ L=list(zip(xs[:j+1],ys[:j+1]))
 Lx=[500.0]+[p[0] for p in L[1:-1]]+[500.0]; Ly=[p[1] for p in L]
 step=8
 left=[(Lx[i],Ly[i]) for i in range(0,len(Lx)-1,step)]+[(500.0,Ly[-1])]
+# top drawn from the photo's geometry: flat touchpad top, small step, wing top
+# sloping down towards a rounded outer corner (L1/R1 are drawn separately)
+def cub(p0,p1,p2,p3,n=10):
+    return [((1-t)**3*p0[0]+3*(1-t)**2*t*p1[0]+3*(1-t)*t*t*p2[0]+t**3*p3[0],
+             (1-t)**3*p0[1]+3*(1-t)**2*t*p1[1]+3*(1-t)*t*t*p2[1]+t**3*p3[1]) for t in [i/n for i in range(n)]]
+TOP=[((500,90),(430,89),(360,90),(310,93)),((310,93),(303,94),(299,98),(297,104)),
+     ((297,104),(258,110),(222,115),(190,121)),((190,121),(172,124),(158,132),(153,146))]
+hand=[]
+for seg in TOP: hand+=cub(*seg, n=6 if seg[0][0]>300 else 8)
+k=next(i for i,(a,b) in enumerate(left) if b>=158)
+left=hand+left[k:]
 right=[(1000-a,b) for a,b in left[-2:0:-1]]
 pp=left+right
 n=len(pp); dd=f'M{pp[0][0]:.1f} {pp[0][1]:.1f} '
