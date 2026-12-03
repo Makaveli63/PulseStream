@@ -311,6 +311,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     'Coupé pendant le micro.',
                 trailing: GlassSwitch(value: s.spatialAudio, onChanged: (v) => _update(() => s.spatialAudio = v)),
               ),
+            GlassRow(
+              icon: Icons.bedtime_rounded,
+              iconColor: const Color(0xFF5E5CE6),
+              title: 'Mode repos en quittant',
+              subtitle: '« Quitter la partie » met aussi la console en mode repos',
+              trailing: GlassSwitch(value: s.sleepOnExit, onChanged: (v) => _update(() => s.sleepOnExit = v)),
+            ),
             if (Platform.isAndroid)
               _segmentRow<int>(
                 'Partie en arrière-plan',

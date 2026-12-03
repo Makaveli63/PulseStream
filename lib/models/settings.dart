@@ -45,6 +45,7 @@ class AppSettings {
     s.backgroundMinutes = j['background_minutes'] as int? ?? 5;
     s.homeStyle = j['home_style'] as int? ?? 0;
     s.lowLatency = j['low_latency'] as bool? ?? false;
+    s.sleepOnExit = j['sleep_on_exit'] as bool? ?? false;
     s.touchControls = j['touch_controls'] as bool?;
     s.touchOpacity = (j['touch_opacity'] as num?)?.toDouble() ?? 0.55;
     s.rumble = j['rumble'] as bool? ?? true;
@@ -139,6 +140,9 @@ class AppSettings {
 
   /// Presentation: newest frame at once (true) or evenly paced (false).
   bool lowLatency = false;
+
+  /// "Quitter la partie" also puts the console in rest mode.
+  bool sleepOnExit = false;
   static const homeStyleLabels = ['Animé', 'Statique', 'Classique'];
 
   /// null = automatic (on for phones/tablets, off on desktop)
@@ -297,6 +301,7 @@ class AppSettings {
     'background_minutes': backgroundMinutes,
     'home_style': homeStyle,
     'low_latency': lowLatency,
+    'sleep_on_exit': sleepOnExit,
     'touch_controls': touchControls,
     'touch_opacity': touchOpacity,
     'rumble': rumble,

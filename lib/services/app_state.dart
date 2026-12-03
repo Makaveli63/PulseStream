@@ -17,6 +17,7 @@ import '../models/settings.dart';
 import '../ui/glass.dart';
 import 'game_art.dart';
 import 'psn_auth.dart';
+import '../util/bytes.dart';
 
 class _SeenHost {
   _SeenHost(this.host) : lastSeen = DateTime.now();
@@ -642,6 +643,91 @@ class AppState extends ChangeNotifier {
       psnDevicesLoading = false;
       psnDevicesError = e.toString();
       notifyListeners();
+    }
+  }
+
+  /// Wakes a PS5 from rest mode through PSN, without starting a game (the
+  /// cloud command the official app sends; idea from chiaki-lg): a Remote
+  /// Play session is opened on PSN and the console told to join it.
+  Future<bool> wakeViaPsn(String duid) async {
+    final id = parsePsnAccountId(settings.psnAccountId);
+    if (id == null || duid.isEmpty) return false;
+    var account = BigInt.zero;
+    for (var i = 7; i >= 0; i--) {
+      account = (account << 8) | BigInt.from(id[i]);
+    }
+    String nonce() {
+      final r = math.Random.secure();
+      return base64.encode(List<int>.generate(16, (_) => r.nextInt(256)));
+    }
+    final client = HttpClient(context: _engineContext(withSystem: true))..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final token = await psnAccessToken();
+      Future<(int, String)> post(String url, Object body) async {
+        final req = await client.postUrl(Uri.parse(url));
+        req.headers.set('Authorization', 'Bearer $token');
+        req.headers.contentType = ContentType.json;
+        req.write(jsonEncode(body));
+        final res = await req.close().timeout(const Duration(seconds: 15));
+        return (res.statusCode, await res.transform(utf8.decoder).join());
+      }
+
+      final r = math.Random.secure();
+      String hex(int n) => List.generate(n, (_) => r.nextInt(16).toRadixString(16)).join();
+      final push = '${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}';
+      final (code1, body1) = await post('https://web.np.playstation.com/api/sessionManager/v1/remotePlaySessions', {
+        'remotePlaySessions': [
+          {
+            'members': [
+              {
+                'accountId': 'me',
+                'deviceUniqueId': 'me',
+                'platform': 'me',
+                'pushContexts': [
+                  {'pushContextId': push},
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      if (code1 < 200 || code1 >= 300) {
+        logs.add(LogLine(2, 'Réveil PSN : session HTTP $code1'));
+        return false;
+      }
+      final sessionId =
+          (((jsonDecode(body1) as Map)['remotePlaySessions'] as List).first as Map)['sessionId'] as String;
+      final initial = jsonEncode({
+        'accountId': account.toInt(),
+        'roomId': 0,
+        'sessionId': sessionId,
+        'clientType': 'Windows',
+        'data1': nonce(),
+        'data2': nonce(),
+      });
+      final (code2, _) = await post('https://web.np.playstation.com/api/cloudAssistedNavigation/v2/users/me/commands', {
+        'commandDetail': {
+          'commandType': 'remotePlay',
+          'duid': duid,
+          'messageDestination': 'SQS',
+          'parameters': {'initialParams': initial},
+          'platform': 'PS5',
+        },
+      });
+      logs.add(LogLine(code2 >= 200 && code2 < 300 ? 3 : 2, 'Réveil PSN : commande HTTP $code2'));
+      // leave the PSN session: the console just wakes up
+      try {
+        final del = await client.deleteUrl(
+            Uri.parse('https://web.np.playstation.com/api/sessionManager/v1/remotePlaySessions/$sessionId/members/me'));
+        del.headers.set('Authorization', 'Bearer $token');
+        await (await del.close()).drain<void>();
+      } catch (_) {}
+      return code2 >= 200 && code2 < 300;
+    } catch (e) {
+      logs.add(LogLine(2, 'Réveil PSN : $e'));
+      return false;
+    } finally {
+      client.close(force: true);
     }
   }
 

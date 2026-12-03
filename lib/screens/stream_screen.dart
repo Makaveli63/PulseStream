@@ -1044,9 +1044,16 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                     prominent: true,
                     color: G.red,
                     expand: true,
-                    onTap: () {
+                    onTap: () async {
                       Navigator.pop(ctx);
-                      Navigator.of(context).pop();
+                      // option (idea from akira): the console goes to rest
+                      // mode when the game is left from here
+                      if (state.settings.sleepOnExit && _sessionRunning) {
+                        core.sleepConsole();
+                        state.logs.add(LogLine(3, 'Console mise en mode repos en quittant'));
+                        await Future.delayed(const Duration(milliseconds: 700));
+                      }
+                      if (mounted) Navigator.of(context).pop();
                     },
                   ),
                 ),

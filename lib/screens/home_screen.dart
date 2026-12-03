@@ -157,8 +157,17 @@ class _HomeScreenState extends State<HomeScreen> {
     // session wakes a PS5 from rest mode (like Remote Play), so start one.
     final away = state.discoveredFor(c) == null;
     if (away && (c.duidHex?.isNotEmpty ?? false) && state.psnSignedIn) {
+      // PS5: PSN cloud wake without starting a game; else start Remote Play
       showGlassToast(context, 'Réveil de ${c.nickname} via Internet…', icon: Icons.public_rounded);
-      _play(c);
+      if (c.ps5) {
+        state.wakeViaPsn(c.duidHex!).then((ok) {
+          if (!mounted) return;
+          showGlassToast(context, ok ? 'Réveil envoyé : ${c.nickname} démarre' : 'Réveil via Internet impossible',
+              icon: ok ? Icons.power_settings_new_rounded : Icons.error_rounded);
+        });
+      } else {
+        _play(c);
+      }
       return;
     }
     try {
