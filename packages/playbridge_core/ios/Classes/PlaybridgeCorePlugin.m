@@ -265,6 +265,23 @@ static void PBWidgetServe(void) {
                                                      queue:nil usingBlock:^(NSNotification *n) {
                                                        if (gWidgetJSON) PBWidgetServe();
                                                      }];
+  // stay awake a little after leaving, so the widget can still ask
+  [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil
+                                                     queue:nil usingBlock:^(NSNotification *n) {
+    if (!gWidgetJSON) return;
+    UIApplication *app = [UIApplication sharedApplication];
+    __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
+    task = [app beginBackgroundTaskWithName:@"widget" expirationHandler:^{
+      [app endBackgroundTask:task];
+      task = UIBackgroundTaskInvalid;
+    }];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      if (task != UIBackgroundTaskInvalid) {
+        [app endBackgroundTask:task];
+        task = UIBackgroundTaskInvalid;
+      }
+    });
+  }];
   instance.textures = [registrar textures];
   instance.textureId = -1;
   [registrar addMethodCallDelegate:instance channel:channel];

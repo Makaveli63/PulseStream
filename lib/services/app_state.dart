@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter/services.dart';
 import 'package:playbridge_core/playbridge_core.dart';
 import 'package:home_widget/home_widget.dart';
@@ -111,7 +112,16 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  AppLifecycleListener? _life;
+
   Future<void> load() async {
+    // iOS widget via the local server (Sideloadly): refresh it as the user
+    // leaves the app, while the app can still answer (kept awake ~25 s)
+    if (Platform.isIOS) {
+      _life ??= AppLifecycleListener(
+        onHide: () => HomeWidget.updateWidget(iOSName: 'PulseStreamWidget').catchError((_) => false),
+      );
+    }
     _prefs = await SharedPreferences.getInstance();
     try {
       recentGames = (jsonDecode(_prefs.getString(_kRecent) ?? '[]') as List)
