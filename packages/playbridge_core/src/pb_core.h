@@ -222,6 +222,8 @@ PB_API int32_t pb_video_d3d11_setup(void *adapter);
 PB_API void pb_video_d3d11_disable(void); // compatibility mode (CPU pixel buffer)
 // FSR-style upscale to width x height (0 = video size) + RCAS sharpening 0..1.
 PB_API void pb_video_d3d11_set_fsr(int32_t width, int32_t height, float sharpness);
+/** Windows: frame generation (in-between frames on 120 Hz+ screens). */
+PB_API void pb_video_d3d11_set_framegen(int32_t on, float stream_fps);
 /** Shared HANDLE of the latest frame (or NULL); pair with release. */
 PB_API void *pb_video_d3d11_acquire(int32_t *width, int32_t *height);
 PB_API void pb_video_d3d11_release(void);

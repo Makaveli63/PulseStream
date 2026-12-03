@@ -188,6 +188,10 @@ class _StreamScreenState extends State<StreamScreen> {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await _applyOrientation();
     }
+    if (Platform.isWindows) {
+      // needs the GPU shader path (hardware decoding + GPU rendering)
+      core.setFrameGeneration(state.settings.frameGen && _nativeFsr, streamFps: state.settings.fps);
+    }
     if (Platform.isIOS) {
       core.spatialAudio = state.settings.spatialAudio;
       final line = await core.applyAudioMode(newSession: true);
@@ -215,6 +219,7 @@ class _StreamScreenState extends State<StreamScreen> {
   @override
   void dispose() {
     if (_nativeFsr) core.setFsr(0, 0, 0);
+    if (Platform.isWindows) core.setFrameGeneration(false);
     _applyGyro(false);
     if (_screens.isNotEmpty) core.setDualScreen(false);
     _padSub?.cancel();

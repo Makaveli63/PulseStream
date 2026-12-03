@@ -160,6 +160,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 (v) => AppSettings.superResLabels[v],
                 (v) => _update(() => s.superRes = v),
               ),
+            if (Platform.isWindows)
+              GlassRow(
+                icon: Icons.animation_rounded,
+                iconColor: const Color(0xFF5E5CE6),
+                title: 'Génération d\'images',
+                subtitle: 'Flux optique : la carte graphique crée une image entre chaque image reçue, '
+                    '60 → 120 i/s sur un écran 120 Hz ou plus. Ajoute ~8 ms. Rendu GPU requis.',
+                trailing: GlassSwitch(value: s.frameGen, onChanged: (v) => _update(() => s.frameGen = v)),
+              ),
             GlassRow(
               icon: Icons.hdr_on_rounded,
               iconColor: const Color(0xFFFF9F0A),

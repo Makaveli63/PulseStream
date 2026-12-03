@@ -57,6 +57,7 @@ class AppSettings {
     s.stretch = j['stretch'] as bool? ?? false;
     s.orientation = j['orientation'] as int? ?? 0;
     s.superRes = j['super_res'] as int? ?? 0;
+    s.frameGen = j['frame_gen'] as bool? ?? false;
     s.hdr = j['hdr'] as bool? ?? false;
     s.mobileProfile = j['mobile_profile'] as bool? ?? true;
     s.mobileResolution = Resolution.values.firstWhere(
@@ -153,6 +154,9 @@ class AppSettings {
 
   /// Super résolution (adaptive sharpening shader): 0 off, 1 light, 2 balanced, 3 max.
   int superRes = 0;
+
+  /// Windows: in-between frames on 120 Hz+ screens (60 -> 120 fps).
+  bool frameGen = false;
 
   /// Live blur + animated background on phones/tablets (heavy on the GPU).
   bool fullEffects = false;
@@ -259,6 +263,7 @@ class AppSettings {
   Map<String, dynamic> toJson() => {
     'resolution': resolution.name,
     'fps': fps,
+    'frame_gen': frameGen,
     'bitrate': bitrateKbps,
     'codec': codec.name,
     'codec_v2': true,

@@ -452,6 +452,15 @@ class PulseStreamCore {
   /// Windows: FSR-style upscale of the video to [width] x [height] pixels
   /// (0 = video size) with RCAS sharpening [sharpness] 0..1, done on the GPU
   /// like PXPlay. Returns false where unsupported.
+  /// Windows: frame generation (in-between frames when the screen refreshes
+  /// at least ~1.7x faster than the stream, e.g. 120/144 Hz for 60 fps).
+  bool setFrameGeneration(bool on, {int streamFps = 60}) {
+    final f = _ready ? _b.videoSetFramegen : null;
+    if (f == null) return false;
+    f(on ? 1 : 0, streamFps.toDouble());
+    return true;
+  }
+
   bool setFsr(int width, int height, double sharpness) {
     final f = _ready ? _b.videoSetFsr : null;
     if (f == null) return false;
