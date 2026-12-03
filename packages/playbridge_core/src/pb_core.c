@@ -901,11 +901,11 @@ static void enlarge_stream_rcvbuf(void)
 	chiaki_socket_t sock = g_session.stream_connection.takion.sock;
 	if(CHIAKI_SOCKET_IS_INVALID(sock))
 		return;
-	int want = 4 * 1024 * 1024;
+	int want = 8 * 1024 * 1024; // like PXPlay
 	if(setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (const CHIAKI_SOCKET_BUF_TYPE)&want, sizeof(want)) < 0)
 		CHIAKI_LOGW(&pb_log, "Could not enlarge the stream receive buffer");
 	else
-		CHIAKI_LOGI(&pb_log, "Stream receive buffer set to 4 MB");
+		CHIAKI_LOGI(&pb_log, "Stream receive buffer set to 8 MB");
 }
 
 static void session_event_cb(ChiakiEvent *event, void *user)

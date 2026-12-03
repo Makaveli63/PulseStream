@@ -29,7 +29,11 @@ class AppSettings {
     s.resolution = Resolution.values.firstWhere((r) => r.name == j['resolution'], orElse: () => Resolution.p720);
     s.fps = j['fps'] as int? ?? 60;
     s.bitrateKbps = j['bitrate'] as int? ?? 0;
-    s.codec = VideoCodec.values.firstWhere((c) => c.name == j['codec'], orElse: () => VideoCodec.h264);
+    // H.265 like PXPlay on PS5 (better picture for the same bitrate). Older
+    // settings saved the former H.264 default: switch them once.
+    s.codec = j['codec_v2'] == true
+        ? VideoCodec.values.firstWhere((c) => c.name == j['codec'], orElse: () => VideoCodec.h265)
+        : (j['codec'] == VideoCodec.h265Hdr.name ? VideoCodec.h265Hdr : VideoCodec.h265);
     s.hardwareDecode = j['hw_decode'] as bool? ?? true;
     s.gpuRender = j['gpu_render'] as bool? ?? true;
     final icon = j['app_icon'] as String?;
@@ -100,7 +104,7 @@ class AppSettings {
 
   /// 0 = default for the resolution
   int bitrateKbps = 0;
-  VideoCodec codec = VideoCodec.h264;
+  VideoCodec codec = VideoCodec.h265;
   bool hardwareDecode = true;
 
   /// Windows: frames stay on the graphics card (D3D11), like PXPlay.
@@ -245,6 +249,7 @@ class AppSettings {
     'fps': fps,
     'bitrate': bitrateKbps,
     'codec': codec.name,
+    'codec_v2': true,
     'hw_decode': hardwareDecode,
     'gpu_render': gpuRender,
     'app_icon': appIcon,
