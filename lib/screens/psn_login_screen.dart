@@ -19,11 +19,17 @@ import '../services/psn_auth.dart';
 import '../ui/glass.dart';
 
 class PsnLoginScreen extends StatefulWidget {
-  const PsnLoginScreen({super.key});
+  const PsnLoginScreen({super.key, this.gamesOnly = false});
+
+  /// Desktop, already signed in: only the step that unlocks the game list.
+  final bool gamesOnly;
 
   /// Pushes the screen; returns true when signed in.
-  static Future<bool> open(BuildContext context) async =>
-      await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const PsnLoginScreen())) ?? false;
+  static Future<bool> open(BuildContext context, {bool gamesOnly = false}) async =>
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(builder: (_) => PsnLoginScreen(gamesOnly: gamesOnly)),
+      ) ??
+      false;
 
   @override
   State<PsnLoginScreen> createState() => _PsnLoginScreenState();
@@ -45,6 +51,11 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
 
   bool get _phone => Platform.isAndroid || Platform.isIOS;
   bool _gettingNpsso = false;
+
+  /// Desktop: signed in, now waiting for the copied ssocookie page (NPSSO:
+  /// game list, key art). Phones read it from the WebView on their own.
+  bool _npssoStep = false;
+  bool _npssoOpened = false;
 
   bool get _inApp => Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
 
@@ -77,9 +88,19 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
         )
         ..loadRequest(PsnAuth.loginUrl(qr: _qr, duid: AppState.instance.psnClientDuid));
     } else {
-      // Desktop: watch the clipboard for the redirect address.
+      _npssoStep = widget.gamesOnly;
+      // Desktop: watch the clipboard for the redirect address, then for the
+      // ssocookie page.
       _clipboardTimer = Timer.periodic(const Duration(milliseconds: 800), (_) async {
-        if (_busy || !_browserOpened) return;
+        if (_busy) return;
+        if (_npssoStep) {
+          if (!_npssoOpened) return;
+          final data = await Clipboard.getData(Clipboard.kTextPlain);
+          final npsso = PsnAuth.npssoFrom(data?.text ?? '');
+          if (npsso != null) _useNpsso(npsso);
+          return;
+        }
+        if (!_browserOpened) return;
         final data = await Clipboard.getData(Clipboard.kTextPlain);
         final code = PsnAuth.codeFromUrl(data?.text ?? '');
         if (code != null) {
@@ -118,6 +139,17 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
     try {
       final account = await PsnAuth.accountFromCode(code);
       await state.psnSignIn(account);
+      if (!_inApp) {
+        // desktop: second step in the browser for the game list
+        if (!mounted) return;
+        showGlassToast(context, account.onlineId != null ? 'Connecté : ${account.onlineId}' : 'Connecté au PSN');
+        setState(() {
+          _busy = false;
+          _npssoStep = true;
+        });
+        await _openNpssoPage();
+        return;
+      }
       await _fetchNpsso(); // last played game, best effort
       if (!mounted) return;
       showGlassToast(context, account.onlineId != null ? 'Connecté : ${account.onlineId}' : 'Connecté au PSN');
@@ -131,6 +163,103 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
       _web?.loadRequest(PsnAuth.loginUrl(qr: _qr, duid: AppState.instance.psnClientDuid));
     }
   }
+
+  Future<void> _openNpssoPage() async {
+    await Clipboard.setData(const ClipboardData(text: ''));
+    final ok = await launchUrl(PsnAuth.ssoCookieUrl, mode: LaunchMode.externalApplication);
+    if (mounted) setState(() => _npssoOpened = ok);
+  }
+
+  Future<void> _useNpsso(String npsso) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await PsnAuth.appTokensFromNpsso(npsso); // fails on a bad copy
+      await state.psnAttachNpsso(npsso);
+      await Clipboard.setData(const ClipboardData(text: '')); // it is a session key
+      if (!mounted) return;
+      showGlassToast(context, 'Vos jeux sont liés');
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'Clé non reconnue : reconnectez-vous sur la page Sony puis recopiez.';
+      });
+    }
+  }
+
+  List<Widget> _npssoSteps() => [
+    GlassPanel(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Dernière étape : vos jeux', style: G.headline),
+          const SizedBox(height: 6),
+          Text(
+            'Pour afficher vos jeux et leurs images, PulseStream a besoin de la clé de session Sony.',
+            style: G.caption.copyWith(color: G.secondary, fontWeight: FontWeight.w400, height: 1.4),
+          ),
+          const SizedBox(height: 18),
+          _step(1, 'Une page Sony s\'ouvre dans le navigateur avec un petit texte qui commence par {"npsso":…'),
+          const SizedBox(height: 16),
+          _step(2, 'Sélectionnez tout et copiez (Ctrl+A puis Ctrl+C).'),
+          const SizedBox(height: 16),
+          _step(3, 'Revenez ici : PulseStream la détecte automatiquement.'),
+          const SizedBox(height: 10),
+          Text(
+            'Si la page demande de se connecter, connectez-vous puis rouvrez-la.',
+            style: G.caption.copyWith(color: G.tertiary, fontWeight: FontWeight.w400, height: 1.4),
+          ),
+          const SizedBox(height: 22),
+          GlassButton(
+            label: _npssoOpened ? 'Rouvrir la page' : 'Ouvrir la page',
+            icon: Icons.open_in_new_rounded,
+            prominent: true,
+            expand: true,
+            height: 54,
+            onTap: _openNpssoPage,
+          ),
+          const SizedBox(height: 10),
+          GlassButton(
+            label: 'Plus tard',
+            expand: true,
+            height: 46,
+            onTap: () => Navigator.of(context).pop(true),
+          ),
+        ],
+      ),
+    ),
+    if (_npssoOpened) ...[
+      const SizedBox(height: 18),
+      GlassPanel(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 12),
+                Text('En attente du texte copié…', style: G.callout),
+              ],
+            ),
+            const SizedBox(height: 14),
+            GlassTextField(
+              controller: _paste,
+              label: 'Ou collez le texte ici',
+              icon: Icons.key_rounded,
+              onChanged: (v) {
+                final npsso = PsnAuth.npssoFrom(v);
+                if (npsso != null) _useNpsso(npsso);
+              },
+            ),
+          ],
+        ),
+      ),
+    ],
+  ];
 
   /// Phone: Sony's page shows a QR code that encodes a PlayStation App link
   /// (id.sonyentertainmentnetwork.com/id/PSsignin/?code=…). Open that link
@@ -241,6 +370,8 @@ class _PsnLoginScreenState extends State<PsnLoginScreen> {
               ],
             ),
           )
+        else if (_npssoStep)
+          ..._npssoSteps()
         else ...[
           Padding(
             padding: const EdgeInsets.only(bottom: 14),

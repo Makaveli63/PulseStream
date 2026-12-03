@@ -14,7 +14,9 @@
 #include <d3d11.h>
 #include <dxgi.h>
 
+#include <chrono>
 #include <mutex>
+#include <thread>
 
 extern "C" {
 #include "pb_internal.h"
@@ -31,6 +33,7 @@ struct Surface {
 };
 
 std::mutex g_mutex; // front / in_use / dimensions
+ID3D11Query *g_done = nullptr; // GPU work finished on a surface
 ID3D11Device *g_dev = nullptr;
 ID3D11DeviceContext *g_ctx = nullptr;
 ID3D11VideoDevice *g_vdev = nullptr;
@@ -168,7 +171,24 @@ int pick_back()
 
 void publish(int idx, int w, int h)
 {
-	g_ctx->Flush();
+	// Flutter reads the surface from another D3D11 device with no keyed
+	// mutex: wait until the GPU has really finished writing it, otherwise
+	// half-drawn frames can show up.
+	if(!g_done)
+	{
+		D3D11_QUERY_DESC qd = { D3D11_QUERY_EVENT, 0 };
+		g_dev->CreateQuery(&qd, &g_done);
+	}
+	if(g_done)
+	{
+		g_ctx->End(g_done);
+		g_ctx->Flush();
+		auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(40);
+		while(g_ctx->GetData(g_done, nullptr, 0, 0) == S_FALSE && std::chrono::steady_clock::now() < until)
+			std::this_thread::yield();
+	}
+	else
+		g_ctx->Flush();
 	{
 		std::lock_guard<std::mutex> lock(g_mutex);
 		g_front = idx;

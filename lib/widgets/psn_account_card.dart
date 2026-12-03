@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../screens/psn_login_screen.dart';
@@ -57,9 +59,14 @@ class PsnAccountCard extends StatelessWidget {
             ),
           );
         }
+        // desktop sign-in has no WebView: the game list needs one more step
+        final needGames = state.psnAppTokens == null && !(Platform.isAndroid || Platform.isIOS || Platform.isMacOS);
         return GlassPanel(
           padding: const EdgeInsets.all(18),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
             children: [
               _Avatar(letter: (name != null && name.isNotEmpty) ? name[0].toUpperCase() : null),
               const SizedBox(width: 14),
@@ -81,6 +88,25 @@ class PsnAccountCard extends StatelessWidget {
                   onChanged?.call();
                 },
               ),
+            ],
+              ),
+              if (needGames) ...[
+                const SizedBox(height: 14),
+                Text(
+                  'Vos jeux et leurs images ne sont pas encore liés sur cet ordinateur.',
+                  style: G.caption.copyWith(color: G.secondary, fontWeight: FontWeight.w400),
+                ),
+                const SizedBox(height: 10),
+                GlassButton(
+                  label: 'Afficher mes jeux',
+                  icon: Icons.sports_esports_rounded,
+                  prominent: true,
+                  expand: true,
+                  onTap: () async {
+                    if (await PsnLoginScreen.open(context, gamesOnly: true)) onChanged?.call();
+                  },
+                ),
+              ],
             ],
           ),
         );

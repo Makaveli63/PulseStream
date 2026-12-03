@@ -1315,12 +1315,9 @@ PB_API int32_t pb_session_start(const PBSessionConfig *config)
 		g_psn_hp = NULL;
 		goto error_av;
 	}
-	// chiaki only measures MTU and RTT with Senkusha, which this build skips:
-	// without this the console was told "mtu 0, rtt 0" in the launch spec.
-	// Use Senkusha's own fallback values, like other Remote Play clients.
-	g_session.mtu_in = 1454;
-	g_session.mtu_out = 1454;
-	g_session.rtt_us = g_psn_hp ? 20000 : 2000;
+	// MTU / RTT stay at 0 like in chiaki-ng (Senkusha is not built there
+	// either): announcing 1454 made the console send packets too big for
+	// some Internet paths (dropped, then smeared picture).
 	chiaki_session_set_event_cb(&g_session, session_event_cb, NULL);
 	chiaki_session_set_video_sample_cb(&g_session, session_video_cb, NULL);
 	ChiakiAudioSink sink;
