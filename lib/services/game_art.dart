@@ -23,6 +23,7 @@ class GameInfo {
     this.coverUrl,
     this.logoUrl,
     this.playedAt,
+    this.playMinutes,
   });
 
   factory GameInfo.fromJson(Map<String, dynamic> j) => GameInfo(
@@ -32,6 +33,7 @@ class GameInfo {
     coverUrl: j['cover'] as String?,
     logoUrl: j['logo'] as String?,
     playedAt: DateTime.tryParse(j['played'] as String? ?? ''),
+    playMinutes: j['minutes'] as int?,
   );
 
   /// e.g. PPSA01284 or CUSA00900
@@ -48,9 +50,26 @@ class GameInfo {
   final String? logoUrl;
   final DateTime? playedAt;
 
+  /// Total play time on the PSN account (PlayStation App figure), minutes.
+  final int? playMinutes;
+
+  /// "61 h de jeu" / "45 min de jeu".
+  String? get playTimeLabel {
+    final m = playMinutes;
+    if (m == null || m <= 0) return null;
+    return m >= 60 ? '${m ~/ 60} h de jeu' : '$m min de jeu';
+  }
+
   String? get bestImage => imageUrl ?? coverUrl;
 
-  GameInfo copyWith({String? name, String? imageUrl, String? coverUrl, String? logoUrl, DateTime? playedAt}) =>
+  GameInfo copyWith({
+    String? name,
+    String? imageUrl,
+    String? coverUrl,
+    String? logoUrl,
+    DateTime? playedAt,
+    int? playMinutes,
+  }) =>
       GameInfo(
         titleId: titleId,
         name: name ?? this.name,
@@ -58,6 +77,7 @@ class GameInfo {
         coverUrl: coverUrl ?? this.coverUrl,
         logoUrl: logoUrl ?? this.logoUrl,
         playedAt: playedAt ?? this.playedAt,
+        playMinutes: playMinutes ?? this.playMinutes,
       );
 
   Map<String, dynamic> toJson() => {
@@ -67,6 +87,7 @@ class GameInfo {
     'cover': coverUrl,
     'logo': logoUrl,
     'played': playedAt?.toIso8601String(),
+    if (playMinutes != null) 'minutes': playMinutes,
   };
 }
 
@@ -209,7 +230,7 @@ abstract final class GameArt {
     final played = DateTime.tryParse(t['lastPlayedDateTime'] as String? ?? '');
     final full = await lookup(id, name: t['name'] as String?);
     final base = GameInfo(titleId: id, name: t['name'] as String? ?? '', coverUrl: t['imageUrl'] as String?);
-    return (full ?? base).copyWith(playedAt: played);
+    return (full ?? base).copyWith(playedAt: played, playMinutes: parseDurationMinutes(t['playDuration']));
   }
 
   /// Recently played games of the PSN account (newest first), with their
@@ -236,8 +257,19 @@ abstract final class GameArt {
         name: name,
         coverUrl: cover,
         playedAt: DateTime.tryParse(t['lastPlayedDateTime'] as String? ?? ''),
+        playMinutes: parseDurationMinutes(t['playDuration']),
       ));
     }
     return out;
+  }
+
+  /// ISO 8601 duration of the PSN game list ("PT61H23M10S", "P2DT3H") in
+  /// minutes, or null.
+  static int? parseDurationMinutes(Object? v) {
+    if (v is! String) return null;
+    final m = RegExp(r'^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:[\d.]+S)?)?$').firstMatch(v);
+    if (m == null) return null;
+    int g(int i) => int.tryParse(m.group(i) ?? '') ?? 0;
+    return g(1) * 1440 + g(2) * 60 + g(3);
   }
 }

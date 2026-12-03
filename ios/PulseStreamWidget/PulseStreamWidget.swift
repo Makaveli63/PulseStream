@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Home-screen widget, like the console card of the app: key art of the
+// last game, console name, game and play time, "Jouer" (opens
+// pulsestream://play, which starts Remote Play on the last console).
+// The app shares the data through the app group (home_widget).
+
+import SwiftUI
+import UIKit
+import WidgetKit
+
+private let appGroup = "group.com.pulsestream.app"
+
+struct PlayEntry: TimelineEntry {
+  let date: Date
+  let console: String
+  let game: String
+  let hours: String
+  let art: UIImage?
+  let logo: UIImage?
+}
+
+private func loadImage(_ url: String?, maxWidth: CGFloat) async -> UIImage? {
+  guard let s = url, !s.isEmpty, let u = URL(string: s) else { return nil }
+  guard let (data, _) = try? await URLSession.shared.data(from: u), let img = UIImage(data: data) else { return nil }
+  // widgets have a small memory budget: keep the picture small
+  let scale = min(1, maxWidth / max(img.size.width, 1))
+  if scale >= 1 { return img }
+  let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+  return UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+}
+
+struct PlayProvider: TimelineProvider {
+  func placeholder(in context: Context) -> PlayEntry {
+    PlayEntry(date: Date(), console: "PlayStation 5", game: "", hours: "", art: nil, logo: nil)
+  }
+
+  func getSnapshot(in context: Context, completion: @escaping (PlayEntry) -> Void) {
+    Task { completion(await makeEntry()) }
+  }
+
+  func getTimeline(in context: Context, completion: @escaping (Timeline<PlayEntry>) -> Void) {
+    Task {
+      let entry = await makeEntry()
+      // the app pushes updates; refresh now and then for the key art
+      completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(6 * 3600))))
+    }
+  }
+
+  private func makeEntry() async -> PlayEntry {
+    let d = UserDefaults(suiteName: appGroup)
+    let art = await loadImage(d?.string(forKey: "image"), maxWidth: 800)
+    let logo = await loadImage(d?.string(forKey: "logo"), maxWidth: 300)
+    return PlayEntry(
+      date: Date(),
+      console: d?.string(forKey: "console") ?? "PlayStation",
+      game: d?.string(forKey: "game") ?? "",
+      hours: d?.string(forKey: "hours") ?? "",
+      art: art, logo: logo)
+  }
+}
+
+struct PlayWidgetView: View {
+  @Environment(\.widgetFamily) var family
+  var entry: PlayEntry
+
+  private var small: Bool { family == .systemSmall }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 3) {
+      HStack(spacing: 5) {
+        Circle().fill(Color(red: 0.25, green: 0.55, blue: 1.0)).frame(width: 7, height: 7)
+        Text("PulseStream").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+      }
+      .padding(.horizontal, 8).padding(.vertical, 4)
+      .background(Capsule().fill(.black.opacity(0.35)))
+      Spacer(minLength: 0)
+      if let logo = entry.logo, !small {
+        Image(uiImage: logo).resizable().scaledToFit().frame(maxWidth: 110, maxHeight: 30, alignment: .leading)
+      }
+      Text(entry.console)
+        .font(.system(size: small ? 16 : 20, weight: .bold))
+        .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+      if !entry.game.isEmpty {
+        Text(small ? entry.game : ([entry.game, entry.hours].filter { !$0.isEmpty }.joined(separator: " · ")))
+          .font(.system(size: small ? 11 : 13, weight: .medium))
+          .foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+      }
+      if small, !entry.hours.isEmpty {
+        Text(entry.hours).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.8))
+      }
+      HStack(spacing: 6) {
+        Image(systemName: "play.fill").font(.system(size: 12, weight: .bold))
+        Text("Jouer").font(.system(size: 15, weight: .bold))
+      }
+      .foregroundStyle(.white)
+      .frame(maxWidth: small ? .infinity : 170)
+      .padding(.vertical, 7)
+      .background(Capsule().fill(Color(red: 0.16, green: 0.42, blue: 0.95)))
+      .padding(.top, 4)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    .widgetURL(URL(string: "pulsestream://play"))
+    .containerBackground(for: .widget) {
+      ZStack {
+        LinearGradient(
+          colors: [Color(red: 0.23, green: 0.45, blue: 1.0), Color(red: 0.36, green: 0.18, blue: 0.75)],
+          startPoint: .topLeading, endPoint: .bottomTrailing)
+        if let art = entry.art {
+          Image(uiImage: art).resizable().scaledToFill()
+        }
+        LinearGradient(
+          colors: [.black.opacity(0.05), .black.opacity(0.25), .black.opacity(0.7)],
+          startPoint: .top, endPoint: .bottom)
+      }
+    }
+  }
+}
+
+@main
+struct PulseStreamWidget: Widget {
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: "PulseStreamWidget", provider: PlayProvider()) { entry in
+      PlayWidgetView(entry: entry)
+    }
+    .configurationDisplayName("PlayStation")
+    .description("Votre console et votre dernier jeu : touchez pour jouer.")
+    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+  }
+}

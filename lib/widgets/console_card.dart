@@ -39,7 +39,12 @@ class ConsoleCard extends StatelessWidget {
     final own = console.lastGame;
     final last = own?.bestImage != null ? own : (AppState.instance.accountLastGame ?? own);
     final art = last?.bestImage;
-    final gameLine = app ?? (last != null && last.name.isNotEmpty ? last.name : null);
+    final minutes = AppState.instance.playMinutesFor(last);
+    final hours = minutes == null || minutes <= 0
+        ? null
+        : (minutes >= 60 ? '${minutes ~/ 60} h de jeu' : '$minutes min de jeu');
+    final gameLine = app ??
+        (last != null && last.name.isNotEmpty ? '${last.name}${hours != null ? ' · $hours' : ''}' : null);
     final glow = console.ps5 ? G.accent : const Color(0xFF5E5CE6);
 
     return GlassPanel(

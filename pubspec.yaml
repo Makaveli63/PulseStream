@@ -43,6 +43,8 @@ dependencies:
   url_launcher: ^6.3.3
   crypto: ^3.0.8
   quick_actions: ^1.1.1
+  home_widget: ^0.10.0
+  app_links: ^7.2.2
 
 dev_dependencies:
   flutter_test:

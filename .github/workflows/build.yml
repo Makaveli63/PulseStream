@@ -211,6 +211,16 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/PulseStream.app
+          APP=Payload/PulseStream.app
+          ls -la "$APP/PlugIns" || echo "no widget extension!"
+          # ad-hoc signature carrying the entitlements (app group shared
+          # with the widget): sideloading tools re-sign with them
+          for f in "$APP"/Frameworks/*; do codesign -f -s - "$f"; done
+          if [ -d "$APP/PlugIns/PulseStreamWidget.appex" ]; then
+            codesign -f -s - --entitlements ios/PulseStreamWidget/PulseStreamWidget.entitlements "$APP/PlugIns/PulseStreamWidget.appex"
+          fi
+          codesign -f -s - --entitlements ios/Runner/Runner.entitlements "$APP"
+          codesign -d --entitlements - "$APP" || true
           zip -qry PulseStream.ipa Payload
           ls -la PulseStream.ipa
 

@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:playbridge_core/playbridge_core.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/console.dart';
@@ -204,6 +205,46 @@ class AppState extends ChangeNotifier {
   Future<void> saveConsoles() async {
     await _prefs.setString(_kConsoles, jsonEncode(consoles.map((c) => c.toJson()).toList()));
     notifyListeners();
+    updateHomeWidget();
+  }
+
+  // ------------------------------------------------------------ home widget
+
+  String? _widgetSig;
+
+  /// iPhone home-screen widget: console, last game, play time, key art
+  /// (shared through the app group, read by the PulseStreamWidget extension).
+  Future<void> updateHomeWidget() async {
+    if (!Platform.isIOS) return;
+    final mac = settings.lastConsoleMac;
+    final c = consoles.where((e) => e.mac == mac).firstOrNull ?? consoles.firstOrNull;
+    final own = c?.lastGame;
+    final g = own?.bestImage != null ? own : (accountLastGame ?? own ?? heroGame);
+    final minutes = playMinutesFor(g);
+    final hours = minutes == null || minutes <= 0
+        ? ''
+        : (minutes >= 60 ? '${minutes ~/ 60} h de jeu' : '$minutes min de jeu');
+    var image = g?.bestImage ?? '';
+    if (!image.startsWith('http')) image = '';
+    final data = {
+      'console': c?.nickname ?? 'PlayStation',
+      'game': g?.name ?? '',
+      'hours': hours,
+      'image': image,
+      'logo': (g?.logoUrl ?? '').startsWith('http') ? g!.logoUrl! : '',
+    };
+    final sig = jsonEncode(data);
+    if (sig == _widgetSig) return;
+    _widgetSig = sig;
+    try {
+      await HomeWidget.setAppGroupId('group.com.pulsestream.app');
+      for (final e in data.entries) {
+        await HomeWidget.saveWidgetData<String>(e.key, e.value);
+      }
+      await HomeWidget.updateWidget(iOSName: 'PulseStreamWidget');
+    } catch (e) {
+      debugPrint('widget: $e');
+    }
   }
 
   Future<void> saveSettings() async {
@@ -367,6 +408,19 @@ class AppState extends ChangeNotifier {
   /// Recently played games of the PSN account (home screen grid).
   List<GameInfo> recentGames = [];
 
+  /// Play time on the account for [g] (from the PSN game list), minutes.
+  int? playMinutesFor(GameInfo? g) {
+    if (g == null) return null;
+    String norm(String s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    for (final r in [accountLastGame, ...recentGames].whereType<GameInfo>()) {
+      if (r.playMinutes == null) continue;
+      if ((r.titleId.isNotEmpty && r.titleId == g.titleId) || (g.name.isNotEmpty && norm(r.name) == norm(g.name))) {
+        return r.playMinutes;
+      }
+    }
+    return g.playMinutes;
+  }
+
   Future<void> _refreshAccountGame() async {
     try {
       final token = await _psnAppAccessToken();
@@ -384,6 +438,7 @@ class AppState extends ChangeNotifier {
         accountLastGame = g;
         notifyListeners();
       }
+      updateHomeWidget();
     } catch (_) {}
   }
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:app_links/app_links.dart';
 import 'package:quick_actions/quick_actions.dart';
 
 import '../models/console.dart';
@@ -35,6 +36,23 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) _autoResume();
     });
     _setupShortcuts();
+    _setupLinks();
+  }
+
+  // pulsestream://play (iPhone widget): start the last console
+  StreamSubscription<Uri>? _links;
+
+  void _setupLinks() {
+    if (!(Platform.isIOS || Platform.isAndroid)) return;
+    final links = AppLinks();
+    void handle(Uri? u) {
+      if (u == null || u.scheme != 'pulsestream' || u.host != 'play') return;
+      if (!mounted || state.consoles.isEmpty || _inStream) return;
+      _resumed = true;
+      _play(_lastConsole());
+    }
+    links.getInitialLink().then(handle).catchError((_) {});
+    _links = links.uriLinkStream.listen(handle, onError: (_) {});
   }
 
   // Home-screen shortcuts (long press on the app icon): "Jouer" on each
@@ -66,6 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _links?.cancel();
     state.stopDiscovery();
     super.dispose();
   }
