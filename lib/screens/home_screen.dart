@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:app_links/app_links.dart';
+import 'package:playbridge_core/playbridge_core.dart';
 import 'package:quick_actions/quick_actions.dart';
 
 import '../models/console.dart';
@@ -48,7 +49,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final links = AppLinks();
     void handle(Uri? u) {
       if (u == null || u.scheme != 'pulsestream' || u.host != 'play') return;
-      if (!mounted || state.consoles.isEmpty || _inStream) return;
+      if (!mounted || _allConsoles().isEmpty || _inStream) return;
       _resumed = true;
       _play(_lastConsole());
     }
@@ -93,6 +94,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _play(RegisteredConsole c) {
     state.settings.lastConsoleMac = c.mac;
     state.saveSettings();
+    final psn = _psnCards[c.mac];
+    if (psn != null) return _stream(StreamScreen(psnDevice: psn));
     return _stream(StreamScreen(console: c));
   }
 
@@ -103,7 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _resumed = true;
     final mac = state.settings.lastConsoleMac;
     if (!state.settings.autoResume || mac == null) return;
-    final c = state.consoles.where((e) => e.mac == mac).firstOrNull;
+    final c = _allConsoles().where((e) => e.mac == mac).firstOrNull;
     if (c != null) _play(c);
   }
 
@@ -230,7 +233,8 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context, _) {
         final width = MediaQuery.sizeOf(context).width;
         final columns = width > 1180 ? 3 : (width > 700 ? 2 : 1);
-        final n = state.consoles.length;
+        final all = _allConsoles();
+        final n = all.length;
 
         if (state.initError != null) {
           return GlassPage(
@@ -289,13 +293,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 itemCount: n,
                 itemBuilder: (context, i) {
-                  final c = state.consoles[i];
+                  final c = all[i];
+                  final viaPsn = _psnCards.containsKey(c.mac);
                   return ConsoleCard(
                     console: c,
-                    discovered: state.discoveredFor(c),
+                    discovered: viaPsn ? null : state.discoveredFor(c),
                     onPlay: () => _play(c),
-                    onWake: () => _wake(c),
-                    onEdit: () => _editConsole(c),
+                    onWake: () => viaPsn ? _play(c) : _wake(c),
+                    onEdit: () => viaPsn ? _push(const ConsolesScreen()) : _editConsole(c),
                   );
                 },
               ),
@@ -314,8 +319,32 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   RegisteredConsole _lastConsole() {
+    final all = _allConsoles();
     final mac = state.settings.lastConsoleMac;
-    return state.consoles.where((c) => c.mac == mac).firstOrNull ?? state.consoles.first;
+    return all.where((c) => c.mac == mac).firstOrNull ?? all.first;
+  }
+
+  /// Paired consoles, then the PSN account consoles not paired on this
+  /// device yet (played via Internet, paired automatically on first play).
+  final Map<String, PsnDevice> _psnCards = {};
+
+  List<RegisteredConsole> _allConsoles() {
+    final list = [...state.consoles];
+    for (final d in state.unpairedPsnDevices.where((d) => d.remotePlayEnabled)) {
+      final mac = 'psn:${d.duidHex.toLowerCase()}';
+      _psnCards[mac] = d;
+      list.add(RegisteredConsole(
+        mac: mac,
+        nickname: d.name,
+        host: '',
+        ps5: d.ps5,
+        target: 0,
+        registKeyHex: '',
+        morningHex: '',
+        duidHex: d.duidHex,
+      ));
+    }
+    return list;
   }
 }
 
