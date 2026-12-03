@@ -50,8 +50,21 @@ private func groupOK(_ g: String) -> Bool {
   FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: g) != nil
 }
 
-/// The data the app shared (app group first, keychain otherwise).
-private func sharedData() -> [String: String]? {
+/// The data the app shared: app group, keychain, else asked to the running
+/// app on 127.0.0.1 (copy kept for when the app is closed).
+private func sharedData() async -> [String: String]? {
+  if let d = storedData() { return d }
+  if let u = URL(string: "http://127.0.0.1:47591/widget"),
+    let (data, _) = try? await URLSession.shared.data(for: URLRequest(url: u, timeoutInterval: 2)),
+    let obj = try? JSONSerialization.jsonObject(with: data) as? [String: String], obj["console"] != nil
+  {
+    UserDefaults.standard.set(obj, forKey: "lastData")
+    return obj
+  }
+  return UserDefaults.standard.dictionary(forKey: "lastData") as? [String: String]
+}
+
+private func storedData() -> [String: String]? {
   for g in appGroups where groupOK(g) {
     if let d = UserDefaults(suiteName: g), d.string(forKey: "console") != nil {
       var out: [String: String] = [:]
@@ -72,8 +85,7 @@ private func sharedData() -> [String: String]? {
 
 /// Why the widget has nothing to show (displayed instead of the game).
 private func diagnostic() -> String {
-  if appGroups.contains(where: groupOK) || !keychainGroups.isEmpty { return "Ouvre PulseStream une fois" }
-  return "Partage bloqué par l'outil d'installation"
+  return "Ouvre PulseStream une fois"
 }
 
 struct PlayEntry: TimelineEntry {
@@ -114,7 +126,7 @@ struct PlayProvider: TimelineProvider {
   }
 
   private func makeEntry() async -> PlayEntry {
-    guard let d = sharedData() else {
+    guard let d = await sharedData() else {
       return PlayEntry(date: Date(), console: "PlayStation", game: "", hours: "", art: nil, logo: nil, note: diagnostic())
     }
     let art = await loadImage(d["image"], maxWidth: 800)

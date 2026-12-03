@@ -18,6 +18,9 @@
 #import <SystemConfiguration/SystemConfiguration.h>
 #import <UIKit/UIKit.h>
 #import <netinet/in.h>
+#import <arpa/inet.h>
+#import <sys/socket.h>
+#import <unistd.h>
 
 #include "pb_core.h"
 #include <dlfcn.h>
@@ -99,6 +102,56 @@ static void PBOnFrame(void *user) {
 // them (e.g. group.com.pulsestream.app.TEAMID): read the real ones from the
 // provisioning profile embedded by the signer, plus names derived from the
 // (also renamed) bundle id.
+// Last resort when the signer shares nothing between the app and the widget
+// (Sideloadly: no app group, no common keychain group): while the app runs,
+// it answers the widget on 127.0.0.1:47591 with the widget data as JSON;
+// the widget keeps a copy for when the app is closed.
+static int gWidgetSock = -1;
+static NSData *gWidgetJSON;
+
+static void PBWidgetServe(void) {
+  if (gWidgetSock >= 0) return;
+  int s = socket(AF_INET, SOCK_STREAM, 0);
+  if (s < 0) return;
+  int one = 1;
+  setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+  setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+  struct sockaddr_in a = {0};
+  a.sin_len = sizeof(a);
+  a.sin_family = AF_INET;
+  a.sin_port = htons(47591);
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  if (bind(s, (struct sockaddr *)&a, sizeof(a)) != 0 || listen(s, 4) != 0) {
+    close(s);
+    return;
+  }
+  gWidgetSock = s;
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    for (;;) {
+      int c = accept(s, NULL, NULL);
+      if (c < 0) {
+        if (errno == EINTR || errno == ECONNABORTED) continue;
+        break;  // socket reclaimed while suspended: restarted on next save
+      }
+      int on = 1;
+      setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+      struct timeval tv = {1, 0};
+      setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+      char buf[2048];
+      recv(c, buf, sizeof(buf), 0);
+      NSData *body = gWidgetJSON ?: [NSData dataWithBytes:"{}" length:2];
+      NSString *head = [NSString stringWithFormat:@"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n",
+                                                  (unsigned long)body.length];
+      NSMutableData *out = [[head dataUsingEncoding:NSUTF8StringEncoding] mutableCopy];
+      [out appendData:body];
+      send(c, out.bytes, out.length, 0);
+      close(c);
+    }
+    close(s);
+    gWidgetSock = -1;
+  });
+}
+
 // Entitlements of the provisioning profile the signer embedded.
 + (NSDictionary *)profile {
   NSString *path = [[NSBundle mainBundle] pathForResource:@"embedded" ofType:@"mobileprovision"];
@@ -185,6 +238,9 @@ static void PBOnFrame(void *user) {
     [report addObject:[NSString stringWithFormat:@"%@ %@", g, ok ? @"OK" : @"refusé"]];
   }
   NSData *json = [NSJSONSerialization dataWithJSONObject:values options:0 error:nil];
+  gWidgetJSON = json;
+  PBWidgetServe();
+  [report addObject:gWidgetSock >= 0 ? @"local OK" : @"local refusé"];
   for (NSString *kg in [self keychainGroups]) {
     NSDictionary *q = @{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
                         (__bridge id)kSecAttrService: @"PulseStreamWidget",
@@ -204,6 +260,11 @@ static void PBOnFrame(void *user) {
   FlutterMethodChannel *channel = [FlutterMethodChannel methodChannelWithName:@"playbridge_core"
                                                               binaryMessenger:[registrar messenger]];
   PlaybridgeCorePlugin *instance = [[PlaybridgeCorePlugin alloc] init];
+  // the local widget server dies while the app is suspended: reopen it
+  [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
+                                                     queue:nil usingBlock:^(NSNotification *n) {
+                                                       if (gWidgetJSON) PBWidgetServe();
+                                                     }];
   instance.textures = [registrar textures];
   instance.textureId = -1;
   [registrar addMethodCallDelegate:instance channel:channel];
