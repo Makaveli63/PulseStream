@@ -218,6 +218,8 @@ class _StreamScreenState extends State<StreamScreen> {
       if (_viaPsn) {
         setState(() => _status = 'Connexion à PlayStation Network…');
         token = await state.psnAccessToken();
+        // missing intermediate certificates of Sony's push server (phones)
+        await state.repairPsnChain().timeout(const Duration(seconds: 12), onTimeout: () {});
         if (!mounted) return;
       }
       // Mobile data (4G/5G): cap resolution/bitrate like Asobi away from home.

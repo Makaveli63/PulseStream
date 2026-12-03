@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:flutter/foundation.dart';
@@ -173,7 +174,10 @@ class AppState extends ChangeNotifier {
       _resolveArt(c);
     }
     if (core.isReady) {
-      if (isMobile) await _installCaBundle();
+      if (isMobile) {
+        await _installCaBundle();
+        unawaited(repairPsnChain());
+      }
       _startGamepadWatch();
       _logSub = core.logs.listen((l) {
         // The same error repeated every second (e.g. local discovery without
@@ -225,11 +229,120 @@ class AppState extends ChangeNotifier {
           } catch (_) {}
         }
       }
+      final extra = _prefs.getString(_kPsnChain) ?? '';
+      if (extra.isNotEmpty) out.add(utf8.encode('\n$extra\n'));
+      _caBase = out.toBytes();
       await file.writeAsBytes(out.takeBytes(), flush: true);
       core.setCaFile(file.path);
     } catch (e) {
       debugPrint('CA bundle: $e');
     }
+  }
+
+  static const _kPsnChain = 'psn_chain_pem';
+  List<int>? _caBase;
+  int _caGen = 0;
+
+  /// Some Sony servers (Remote Play push server) don't send their
+  /// intermediate certificate. Windows fetches it by itself; OpenSSL on
+  /// phones doesn't, so the connection fails ("SSL peer certificate … was
+  /// not OK"). Fetch it from the address written in the server certificate
+  /// (Authority Information Access) and add it to the engine's trust file.
+  Future<void> repairPsnChain() async {
+    if (!(Platform.isAndroid || Platform.isIOS) || _caBase == null) return;
+    const hosts = ['mobile-pushcl.np.communication.playstation.net', 'web.np.playstation.com'];
+    final known = _prefs.getString(_kPsnChain) ?? '';
+    final pems = <String>[];
+    for (final host in hosts) {
+      try {
+        X509Certificate? leaf;
+        var trusted = true;
+        final sock = await SecureSocket.connect(host, 443, timeout: const Duration(seconds: 6), onBadCertificate: (c) {
+          leaf = c;
+          trusted = false;
+          return true;
+        });
+        leaf ??= sock.peerCertificate;
+        sock.destroy();
+        if (trusted || leaf == null) continue;
+        final url = _aiaIssuerUrl(leaf!.der);
+        if (url == null) {
+          logs.add(LogLine(2, 'Certificats : pas d\'adresse d\'intermédiaire pour $host'));
+          continue;
+        }
+        final der = await _download(url);
+        if (der == null) continue;
+        final pem = _derToPem(der);
+        if (!known.contains(pem.split('\n')[1])) pems.add(pem);
+        logs.add(LogLine(3, 'Certificats : intermédiaire de $host ajouté'));
+      } catch (e) {
+        logs.add(LogLine(2, 'Certificats ($host) : $e'));
+      }
+    }
+    if (pems.isEmpty) return;
+    final all = [known, ...pems].where((e) => e.isNotEmpty).join('\n');
+    await _prefs.setString(_kPsnChain, all);
+    // new file name: curl may cache the trust store per file
+    final file = File('${Directory.systemTemp.path}${Platform.pathSeparator}pulsestream_cacert_${++_caGen}.pem');
+    await file.writeAsBytes([..._caBase!, ...utf8.encode('\n${pems.join('\n')}\n')], flush: true);
+    _caBase = await file.readAsBytes();
+    core.setCaFile(file.path);
+  }
+
+  static Future<List<int>?> _download(String url) async {
+    final candidates = [if (url.startsWith('http://')) url.replaceFirst('http://', 'https://'), url];
+    for (final u in candidates) {
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+      try {
+        final res = await (await client.getUrl(Uri.parse(u))).close().timeout(const Duration(seconds: 8));
+        if (res.statusCode != 200) continue;
+        final b = BytesBuilder(copy: false);
+        await for (final c in res) {
+          b.add(c);
+        }
+        return b.takeBytes();
+      } catch (_) {
+        // next candidate
+      } finally {
+        client.close(force: true);
+      }
+    }
+    return null;
+  }
+
+  /// "CA Issuers" URL (OID 1.3.6.1.5.5.7.48.2) of a DER certificate.
+  static String? _aiaIssuerUrl(List<int> der) {
+    const oid = [0x06, 0x08, 0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x30, 0x02];
+    outer:
+    for (var i = 0; i + oid.length + 2 < der.length; i++) {
+      for (var j = 0; j < oid.length; j++) {
+        if (der[i + j] != oid[j]) continue outer;
+      }
+      var k = i + oid.length;
+      if (der[k] != 0x86) continue; // [6] uniformResourceIdentifier
+      var len = der[k + 1];
+      k += 2;
+      if (len & 0x80 != 0) {
+        final n = len & 0x7f;
+        len = 0;
+        for (var m = 0; m < n; m++) {
+          len = (len << 8) | der[k + m];
+        }
+        k += n;
+      }
+      if (k + len > der.length) return null;
+      return String.fromCharCodes(der.sublist(k, k + len));
+    }
+    return null;
+  }
+
+  static String _derToPem(List<int> der) {
+    // a PKCS#7 (.p7c) answer would need unpacking: only plain DER/PEM here
+    final asText = String.fromCharCodes(der);
+    if (asText.contains('-----BEGIN CERTIFICATE-----')) return asText.trim();
+    final b64 = base64.encode(der);
+    final lines = [for (var i = 0; i < b64.length; i += 64) b64.substring(i, math.min(i + 64, b64.length))];
+    return '-----BEGIN CERTIFICATE-----\n${lines.join('\n')}\n-----END CERTIFICATE-----';
   }
 
   void _applyRemap() {
