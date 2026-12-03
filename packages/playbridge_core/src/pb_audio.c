@@ -39,10 +39,9 @@ static ma_context *audio_context(void)
 	if(state == 0)
 	{
 		ma_context_config cc = ma_context_config_init();
-		cc.coreaudio.sessionCategory = ma_ios_session_category_play_and_record;
-		cc.coreaudio.sessionCategoryOptions = ma_ios_session_category_option_default_to_speaker
-			| ma_ios_session_category_option_allow_bluetooth
-			| ma_ios_session_category_option_allow_bluetooth_a2dp;
+		// The plugin sets the category before each session (setAudioMode):
+		// Playback for Spatial Audio, play-and-record with the microphone.
+		cc.coreaudio.sessionCategory = ma_ios_session_category_none;
 		state = ma_context_init(NULL, 0, &cc, &ctx) == MA_SUCCESS ? 1 : -1;
 	}
 	return state == 1 ? &ctx : NULL;

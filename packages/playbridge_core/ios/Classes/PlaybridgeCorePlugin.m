@@ -386,6 +386,35 @@ static void PBWidgetServe(void) {
     result(nil);
   } else if ([m isEqualToString:@"screenshot"]) {
     [self screenshot:result];
+  } else if ([m isEqualToString:@"setAudioMode"]) {
+    // Spatial Audio (AirPods / Beats, head tracking) needs the Playback
+    // category: the microphone (play-and-record) turns it off.
+    NSDictionary *a = call.arguments;
+    BOOL spatial = [a[@"spatial"] boolValue], mic = [a[@"mic"] boolValue];
+    AVAudioSession *s = [AVAudioSession sharedInstance];
+    NSError *err = nil;
+    BOOL ok;
+    if (spatial && !mic) {
+      ok = [s setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeMoviePlayback options:0 error:&err];
+      if (@available(iOS 15.0, *)) [s setSupportsMultichannelContent:YES error:nil];
+    } else {
+      ok = [s setCategory:AVAudioSessionCategoryPlayAndRecord
+                      mode:AVAudioSessionModeDefault
+                   options:AVAudioSessionCategoryOptionDefaultToSpeaker | AVAudioSessionCategoryOptionAllowBluetooth |
+                           AVAudioSessionCategoryOptionAllowBluetoothA2DP
+                     error:&err];
+    }
+    [s setActive:YES error:nil];
+    BOOL spatialOn = NO;
+    NSString *route = @"";
+    for (AVAudioSessionPortDescription *p in s.currentRoute.outputs) {
+      route = p.portName ?: @"";
+      if (@available(iOS 15.0, *)) {
+        if (p.spatialAudioEnabled) spatialOn = YES;
+      }
+    }
+    result(@{@"ok" : @(ok), @"spatial" : @(spatialOn), @"route" : route,
+             @"error" : err ? err.localizedDescription : @""});
   } else if ([m isEqualToString:@"requestMicrophone"]) {
     [[AVAudioSession sharedInstance] requestRecordPermission:^(BOOL granted) {
       dispatch_async(dispatch_get_main_queue(), ^{ result(@(granted)); });

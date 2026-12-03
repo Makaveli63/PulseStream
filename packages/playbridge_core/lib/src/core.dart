@@ -590,8 +590,40 @@ class PulseStreamCore {
 
   /// Voice chat: sends the microphone to the console. Asks for the
   /// permission first on mobile. Returns false if refused or unavailable.
+  /// iPhone/iPad audio session: Spatial Audio (Playback category) unless
+  /// the microphone is on. Returns a line for the log, or null elsewhere.
+  bool spatialAudio = false;
+  bool _micOn = false;
+
+  Future<String?> applyAudioMode({bool newSession = false}) async {
+    if (!Platform.isIOS) return null;
+    if (newSession) _micOn = false; // each session starts with the mic off
+    try {
+      final r = await _channel.invokeMapMethod<String, Object?>(
+        'setAudioMode',
+        {'spatial': spatialAudio, 'mic': _micOn},
+      );
+      if (r == null) return null;
+      final route = r['route'] as String? ?? '';
+      final on = r['spatial'] == true;
+      if (!spatialAudio) return 'Son : stéréo${route.isEmpty ? '' : ' ($route)'}';
+      if (_micOn) return 'Son : Spatial Audio coupé pendant le micro';
+      return on
+          ? 'Son : Spatial Audio actif ($route)'
+          : 'Son : Spatial Audio prêt, actif avec des AirPods ou Beats compatibles${route.isEmpty ? '' : ' (sortie : $route)'}';
+    } on PlatformException catch (e) {
+      return 'Son : ${e.message}';
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   Future<bool> setMicrophone(bool on) async {
     if (!_ready) return false;
+    if (Platform.isIOS && on != _micOn) {
+      _micOn = on; // the microphone needs play-and-record
+      await applyAudioMode();
+    }
     if (on && (Platform.isAndroid || Platform.isIOS)) {
       final granted = await _channel.invokeMethod<bool>('requestMicrophone') ?? false;
       if (!granted) return false;

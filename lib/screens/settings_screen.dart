@@ -272,6 +272,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             GlassRow(title: 'Volume', trailing: _value('${(s.volume * 100).round()} %')),
             GlassSlider(value: s.volume, onChanged: (v) => _update(() => s.volume = v)),
+            if (Platform.isIOS)
+              GlassRow(
+                title: 'Spatial Audio',
+                subtitle: 'Son en 3D avec suivi de la tête (AirPods, Beats). '
+                    'Pour un son stéréo, activez aussi « Spatialiser la stéréo » dans le Centre de contrôle. '
+                    'Coupé pendant le micro.',
+                trailing: GlassSwitch(value: s.spatialAudio, onChanged: (v) => _update(() => s.spatialAudio = v)),
+              ),
             GlassRow(
               title: 'Tampon audio maximum',
               subtitle: 'Le son démarre plus bas et ne monte jusqu\'ici qu\'en cas de coupure',

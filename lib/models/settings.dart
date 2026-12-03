@@ -41,6 +41,7 @@ class AppSettings {
     s.audioEnabled = j['audio'] as bool? ?? true;
     s.volume = (j['volume'] as num?)?.toDouble() ?? 1.0;
     s.audioBufferMs = j['audio_buffer'] as int? ?? 60;
+    s.spatialAudio = j['spatial_audio'] as bool? ?? true;
     s.touchControls = j['touch_controls'] as bool?;
     s.touchOpacity = (j['touch_opacity'] as num?)?.toDouble() ?? 0.55;
     s.rumble = j['rumble'] as bool? ?? true;
@@ -119,6 +120,9 @@ class AppSettings {
   bool audioEnabled = true;
   double volume = 1.0;
   int audioBufferMs = 60;
+
+  /// iPhone/iPad: Spatial Audio with AirPods / Beats (head tracking).
+  bool spatialAudio = true;
 
   /// null = automatic (on for phones/tablets, off on desktop)
   bool? touchControls;
@@ -264,6 +268,7 @@ class AppSettings {
     'audio': audioEnabled,
     'volume': volume,
     'audio_buffer': audioBufferMs,
+    'spatial_audio': spatialAudio,
     'touch_controls': touchControls,
     'touch_opacity': touchOpacity,
     'rumble': rumble,

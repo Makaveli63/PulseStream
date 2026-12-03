@@ -183,6 +183,11 @@ class _StreamScreenState extends State<StreamScreen> {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await _applyOrientation();
     }
+    if (Platform.isIOS) {
+      core.spatialAudio = state.settings.spatialAudio;
+      final line = await core.applyAudioMode(newSession: true);
+      if (line != null) state.logs.add(LogLine(3, line));
+    }
     await core.setKeepScreenOn(true);
     GamepadNav.paused = true;
     await core.setGamepadCapture(true);
