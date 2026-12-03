@@ -266,17 +266,39 @@ class AppState extends ChangeNotifier {
         });
         leaf ??= sock.peerCertificate;
         sock.destroy();
-        if (trusted || leaf == null) continue;
-        final url = _aiaIssuerUrl(leaf!.der);
-        if (url == null) {
-          logs.add(LogLine(2, 'Certificats : pas d\'adresse d\'intermédiaire pour $host'));
+        if (trusted || leaf == null) {
+          logs.add(LogLine(3, 'Certificats : $host ${trusted ? 'reconnu' : 'sans certificat'}'));
           continue;
         }
-        final der = await _download(url);
-        if (der == null) continue;
-        final pem = _derToPem(der);
-        if (!known.contains(pem.split('\n')[1])) pems.add(pem);
-        logs.add(LogLine(3, 'Certificats : intermédiaire de $host ajouté'));
+        logs.add(LogLine(2, 'Certificats : $host non reconnu (émetteur ${leaf!.issuer})'));
+        // Follow the chain up (intermediate, then its own issuer…) but never
+        // add a self-signed root downloaded here: only the phone's roots are trusted.
+        var der = leaf!.der as List<int>;
+        for (var hop = 0; hop < 3; hop++) {
+          final url = _aiaIssuerUrl(der);
+          if (url == null) {
+            logs.add(LogLine(2, 'Certificats : pas d\'adresse d\'émetteur dans le certificat ($host)'));
+            break;
+          }
+          final got = await _download(url);
+          if (got == null) {
+            logs.add(LogLine(2, 'Certificats : téléchargement impossible $url'));
+            break;
+          }
+          if (got.length > 10 && utf8.decode(got.sublist(0, 10), allowMalformed: true).startsWith('-----BEGIN')) {
+            der = base64.decode(utf8.decode(got).split('-----')[2].replaceAll(RegExp(r'\s'), ''));
+          } else {
+            der = got;
+          }
+          if (der.isEmpty || der[0] != 0x30) {
+            logs.add(LogLine(2, 'Certificats : format non reconnu $url'));
+            break;
+          }
+          if (_selfSigned(der)) break;
+          final pem = _derToPem(der);
+          if (!known.contains(pem.split('\n')[1]) && !pems.contains(pem)) pems.add(pem);
+          logs.add(LogLine(3, 'Certificats : intermédiaire de $host ajouté ($url)'));
+        }
       } catch (e) {
         logs.add(LogLine(2, 'Certificats ($host) : $e'));
       }
@@ -321,6 +343,48 @@ class AppState extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// Same subject and issuer: a root certificate (compares the two DER names).
+  static bool _selfSigned(List<int> der) {
+    try {
+      // Certificate > TBSCertificate > [version] serial sigAlg issuer validity subject
+      int len(int at, void Function(int start, int end) f) {
+        var l = der[at + 1];
+        var h = 2;
+        if (l & 0x80 != 0) {
+          final n = l & 0x7f;
+          l = 0;
+          for (var i = 0; i < n; i++) {
+            l = (l << 8) | der[at + 2 + i];
+          }
+          h += n;
+        }
+        f(at + h, at + h + l);
+        return at + h + l;
+      }
+      var tbs = 0;
+      len(0, (st, _) => tbs = st);
+      var p = 0;
+      len(tbs, (st, _) => p = st);
+      if (der[p] == 0xA0) p = len(p, (_, __) {});
+      p = len(p, (_, __) {}); // serial
+      p = len(p, (_, __) {}); // signature algorithm
+      final issuerStart = p;
+      p = len(p, (_, __) {});
+      final issuer = der.sublist(issuerStart, p);
+      p = len(p, (_, __) {}); // validity
+      final subjectStart = p;
+      p = len(p, (_, __) {});
+      final subject = der.sublist(subjectStart, p);
+      if (issuer.length != subject.length) return false;
+      for (var i = 0; i < issuer.length; i++) {
+        if (issuer[i] != subject[i]) return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// "CA Issuers" URL (OID 1.3.6.1.5.5.7.48.2) of a DER certificate.
