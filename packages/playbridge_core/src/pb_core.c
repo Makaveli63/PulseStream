@@ -590,16 +590,11 @@ static void input_push_locked(void)
 	merged.orient_z = g_touch_motion.orient_z;
 	merged.orient_w = g_touch_motion.orient_w;
 
-	// L3 + OPTIONS on a physical controller opens PulseStream's menu (like
-	// Asobi); the combo is not forwarded to the console.
-	static bool combo_down = false;
+	// L3 + OPTIONS on a physical controller = the PS button (like Asobi),
+	// for controllers whose home button the system keeps (iPhone, Xbox…).
 	const uint32_t combo = CHIAKI_CONTROLLER_BUTTON_L3 | CHIAKI_CONTROLLER_BUTTON_OPTIONS;
-	bool combo_now = (merged.buttons & combo) == combo;
-	if(combo_now && !combo_down)
-		pb_emit_session("{\"type\":\"menu_combo\"}");
-	combo_down = combo_now;
-	if(combo_now)
-		merged.buttons &= ~combo;
+	if((merged.buttons & combo) == combo)
+		merged.buttons = (merged.buttons & ~combo) | CHIAKI_CONTROLLER_BUTTON_PS;
 
 	// Controllers without a PS button (Backbone, Kishi…): SHARE + OPTIONS = PS
 	const uint32_t ps_combo = CHIAKI_CONTROLLER_BUTTON_SHARE | CHIAKI_CONTROLLER_BUTTON_OPTIONS;
