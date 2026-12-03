@@ -589,6 +589,16 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 	PBVideo *v = &g_video;
 	if(!v->active)
 		return false;
+	// Waiting for a key frame: refuse the others right here. Returning false
+	// tells chiaki's video receiver this frame is NOT a valid reference, so
+	// after a loss the console is never told to predict from a picture the
+	// decoder doesn't have (that gives blocks of an older image, "smear").
+	if(v->wait_key && !is_key_frame(buf, buf_size, v->chiaki_codec_h265))
+	{
+		v->n_skip++;
+		pb_request_idr();
+		return false;
+	}
 	uint8_t *copy = malloc(buf_size + AV_INPUT_BUFFER_PADDING_SIZE);
 	if(!copy)
 		return false;
