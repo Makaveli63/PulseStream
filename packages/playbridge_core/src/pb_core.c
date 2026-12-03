@@ -7,6 +7,7 @@
 #include <chiaki/controller.h>
 #include <chiaki/discovery.h>
 #include <chiaki/discoveryservice.h>
+#include <chiaki/orientation.h>
 #include <chiaki/regist.h>
 #include <chiaki/remote/holepunch.h>
 #include <chiaki/thread.h>
@@ -728,16 +729,31 @@ PB_API int32_t pb_input_touch(int32_t action, int32_t touch_id, uint16_t x, uint
 	return r;
 }
 
+// Motion controls (like chiaki-ng / PXPlay): games read the controller's
+// orientation, not only its raw gyro/accel. It is integrated here from the
+// sensors (Madgwick filter in chiaki's orientation tracker).
+static ChiakiOrientationTracker g_orient;
+static ChiakiAccelNewZero g_accel_zero;
+static bool g_orient_init = false;
+
+static void motion_update_locked(float gx, float gy, float gz, float ax, float ay, float az)
+{
+	if(!g_orient_init)
+	{
+		chiaki_orientation_tracker_init(&g_orient);
+		chiaki_accel_new_zero_set_inactive(&g_accel_zero, false);
+		g_orient_init = true;
+	}
+	uint32_t ts = (uint32_t)(chiaki_time_now_monotonic_us());
+	chiaki_orientation_tracker_update(&g_orient, gx, gy, gz, ax, ay, az, &g_accel_zero, false, ts);
+	chiaki_orientation_tracker_apply_to_controller_state(&g_orient, &g_touch_motion);
+}
+
 PB_API void pb_input_motion(float gyro_x, float gyro_y, float gyro_z, float accel_x, float accel_y, float accel_z)
 {
 	input_init_once();
 	chiaki_mutex_lock(&g_input_mutex);
-	g_touch_motion.gyro_x = gyro_x;
-	g_touch_motion.gyro_y = gyro_y;
-	g_touch_motion.gyro_z = gyro_z;
-	g_touch_motion.accel_x = accel_x;
-	g_touch_motion.accel_y = accel_y;
-	g_touch_motion.accel_z = accel_z;
+	motion_update_locked(gyro_x, gyro_y, gyro_z, accel_x, accel_y, accel_z);
 	input_push_locked();
 	chiaki_mutex_unlock(&g_input_mutex);
 }
@@ -801,12 +817,7 @@ PB_API void pb_input_phone_motion(float gx, float gy, float gz, float ax, float 
 	if(g_aim_mode == 3)
 	{
 		// phone held in front of you ~ DualSense held normally (same axes)
-		g_touch_motion.gyro_x = gx;
-		g_touch_motion.gyro_y = gy;
-		g_touch_motion.gyro_z = gz;
-		g_touch_motion.accel_x = ax;
-		g_touch_motion.accel_y = ay;
-		g_touch_motion.accel_z = az;
+		motion_update_locked(gx, gy, gz, ax, ay, az);
 	}
 	else
 	{
@@ -867,7 +878,7 @@ static bool session_video_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost,
 // audio (16-bit stereo PCM) instead of rumble events. Without a DualSense
 // wired as an audio device we turn its loudness into regular rumble, like
 // chiaki-ng's haptics-to-rumble fallback, so every controller (and the
-// phone itself) still vibrates. Throttled to ~30 updates/s.
+// phone itself) still vibrates. Throttled to ~60 updates/s.
 
 void pb_request_idr(void)
 {
@@ -902,7 +913,7 @@ static void haptics_frame_cb(uint8_t *buf, size_t buf_size, void *user)
 	if(r8 < 8) r8 = 0;
 	uint64_t now = chiaki_time_now_monotonic_ms();
 	bool changed_state = (l8 == 0) != (g_haptic_l == 0) || (r8 == 0) != (g_haptic_r == 0);
-	if(!changed_state && now - g_haptic_last_ms < 33)
+	if(!changed_state && now - g_haptic_last_ms < 16) // ~60 updates/s: finer haptics
 		return;
 	if(l8 == g_haptic_l && r8 == g_haptic_r)
 		return;
