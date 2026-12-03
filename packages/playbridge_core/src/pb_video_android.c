@@ -13,6 +13,7 @@
 #include <media/NdkMediaFormat.h>
 
 #include <string.h>
+#include <time.h>
 
 #define INPUT_TIMEOUT_US 10000
 #define OUTPUT_TIMEOUT_US 10000
@@ -43,16 +44,51 @@ static void ensure_mutex(void)
 	}
 }
 
+static int64_t now_ns(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts); // same clock as System.nanoTime()
+	return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
 static void *output_thread_func(void *user)
 {
 	AMediaCodec *codec = user;
+	// Frame pacing: frames that come out of the decoder in a burst (network
+	// jitter) are given evenly spaced display times instead of all being
+	// shown at once (the screen would then drop some: stutter). At most two
+	// frames ahead, and the lead melts away when the stream is steady.
+	const int64_t interval = 1000000000LL / (g.params.fps > 0 ? g.params.fps : 60);
+	int64_t next = 0;
+	int ahead = 0;
 	while(g.output_running)
 	{
 		AMediaCodecBufferInfo info;
 		ssize_t idx = AMediaCodec_dequeueOutputBuffer(codec, &info, OUTPUT_TIMEOUT_US);
 		if(idx >= 0)
 		{
-			AMediaCodec_releaseOutputBuffer(codec, (size_t)idx, info.size != 0);
+			if(info.size != 0)
+			{
+				int64_t now = now_ns();
+				int64_t t = next;
+				if(t < now)
+					t = now;
+				if(t > now + 2 * interval)
+					t = now + 2 * interval;
+				if(t - now > interval / 2)
+				{
+					if(++ahead > 60) // a whole second behind for nothing: catch up gently
+						t -= interval / 8;
+				}
+				else
+					ahead = 0;
+				if(t < now)
+					t = now;
+				AMediaCodec_releaseOutputBufferAtTime(codec, (size_t)idx, t);
+				next = t + interval;
+			}
+			else
+				AMediaCodec_releaseOutputBuffer(codec, (size_t)idx, false);
 			if(info.size != 0)
 				g.presented++;
 			if(info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM)
