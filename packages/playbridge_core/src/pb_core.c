@@ -23,7 +23,17 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <timeapi.h>
+#include <avrt.h>
 #else
+#include <sys/resource.h>
+#include <unistd.h>
+#if defined(__APPLE__)
+#include <pthread.h>
+#include <pthread/qos.h>
+#endif
+#if defined(__ANDROID__)
+#include <sys/syscall.h>
+#endif
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -852,6 +862,73 @@ static void stats_reset(void)
 	chiaki_mutex_unlock(&g_stats_mutex);
 }
 
+// ---- stream thread priority (idea from P5M): chiaki's network, feedback
+// and control threads get the "Games" multimedia class on Windows (MMCSS),
+// user-interactive QoS on iPhone/iPad, video priority on Android. A busy
+// decoder or UI then never delays a packet or a button press.
+static void pb_stream_thread_priority(ChiakiThreadName name, void *user)
+{
+	(void)user;
+	switch(name)
+	{
+		case CHIAKI_THREAD_NAME_TAKION:
+		case CHIAKI_THREAD_NAME_TAKION_SEND:
+		case CHIAKI_THREAD_NAME_FEEDBACK:
+		case CHIAKI_THREAD_NAME_CTRL:
+		case CHIAKI_THREAD_NAME_CONGESTION:
+		case CHIAKI_THREAD_NAME_RUDP_SEND:
+			break;
+		default:
+			return;
+	}
+#if defined(_WIN32)
+	DWORD task_index = 0;
+	HANDLE task = AvSetMmThreadCharacteristicsW(L"Games", &task_index);
+	if(task)
+		AvSetMmThreadPriority(task, AVRT_PRIORITY_HIGH);
+	else
+		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+#elif defined(__APPLE__)
+	pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#elif defined(__ANDROID__)
+	setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -10); // THREAD_PRIORITY_VIDEO
+#endif
+}
+
+// Windows 11 throttles a process whose window is hidden or not in front
+// (EcoQoS: efficiency cores, coarse timers). Opt out while streaming.
+static void pb_stream_activity(bool active)
+{
+	static bool cb_set = false;
+	if(!cb_set)
+	{
+		cb_set = true;
+		chiaki_thread_set_affinity_cb(pb_stream_thread_priority, NULL);
+	}
+#if defined(_WIN32)
+	static bool current = false;
+	if(current == active)
+		return;
+	current = active;
+	PROCESS_POWER_THROTTLING_STATE t;
+	memset(&t, 0, sizeof(t));
+	t.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+	t.ControlMask = active ? PROCESS_POWER_THROTTLING_EXECUTION_SPEED : 0;
+#ifdef PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION
+	if(active)
+		t.ControlMask |= PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+#endif
+	t.StateMask = 0;
+	SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &t, sizeof(t));
+	if(active)
+		timeBeginPeriod(1);
+	else
+		timeEndPeriod(1);
+#else
+	(void)active;
+#endif
+}
+
 static bool session_video_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
 {
 #ifdef _WIN32
@@ -1099,6 +1176,7 @@ static void session_teardown_locked(void)
 		chiaki_session_stop(&g_session);
 		chiaki_session_join(&g_session);
 	}
+	pb_stream_activity(false);
 	pb_mic_detach();
 	pb_mic_detach();
 	chiaki_session_fini(&g_session); // also releases the holepunch session
@@ -1175,6 +1253,7 @@ static void *psn_connect_thread(void *user)
 
 	psn_progress("stream");
 	stats_reset();
+	pb_stream_activity(true);
 	err = chiaki_session_start(&g_session);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
@@ -1391,6 +1470,7 @@ PB_API int32_t pb_session_start(const PBSessionConfig *config)
 	}
 
 	stats_reset();
+	pb_stream_activity(true);
 	err = chiaki_session_start(&g_session);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{

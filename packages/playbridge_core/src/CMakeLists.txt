@@ -259,7 +259,7 @@ if(MSVC)
 	target_compile_definitions(playbridge_core PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 if(WIN32)
-	target_link_libraries(playbridge_core PRIVATE winmm d3d11 dxgi) # timeBeginPeriod, GPU presenter
+	target_link_libraries(playbridge_core PRIVATE winmm avrt d3d11 dxgi) # timeBeginPeriod, GPU presenter
 endif()
 
 install(TARGETS playbridge_core
