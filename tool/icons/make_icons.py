@@ -201,6 +201,11 @@ def controller(theme):
     return f'''
   <!-- shadow on the ground -->
   <ellipse cx="500" cy="690" rx="390" ry="36" fill="#000" opacity="{t['shadow']}" filter="url(#ground)"/>
+  <!-- L1 / R1 stick out above the shell -->
+  <path d="M178 112 C180 84 196 68 224 66 L266 65 C288 65 297 76 299 96 L300 112 Z" fill="#000" opacity=".4" transform="translate(2 3)" filter="url(#soft4)"/>
+  <path d="M822 112 C820 84 804 68 776 66 L734 65 C712 65 703 76 701 96 L700 112 Z" fill="#000" opacity=".4" transform="translate(2 3)" filter="url(#soft4)"/>
+  <g filter="url(#volS)"><path d="M178 112 C180 84 196 68 224 66 L266 65 C288 65 297 76 299 96 L300 112 Z" fill="url(#bumper)"/><path d="M822 112 C820 84 804 68 776 66 L734 65 C712 65 703 76 701 96 L700 112 Z" fill="url(#bumper)"/></g>
+  <path d="M200 72 C214 67 236 66 266 66 M800 72 C786 67 764 66 734 66" fill="none" stroke="#fff" stroke-opacity="{t['rim'] + .2}" stroke-width="3" stroke-linecap="round"/>
   <!-- body: one rounded volume lit from the top left -->
   <g filter="url(#vol)">
     <path d="{SILHOUETTE}" fill="url(#shellGrad)"/>
@@ -223,6 +228,12 @@ def controller(theme):
     <path d="{SILHOUETTE}" fill="none" stroke="#000" stroke-opacity=".25" stroke-width="16" filter="url(#soft6)"/>
   </g>
   <path d="{SILHOUETTE}" fill="none" stroke="url(#rimGrad)" stroke-width="2.5"/>
+  <!-- L1 / R1: separate bars on the top edge -->
+  <g clip-path="url(#sil)">
+    <path d="M174 112 C176 92 192 82 218 80 L266 79 C286 79 296 88 298 106 L299 112 Z" fill="url(#bumper)"/><path d="M826 112 C824 92 808 82 782 80 L734 79 C714 79 704 88 702 106 L701 112 Z" fill="url(#bumper)"/>
+    <path d="M168 112 L304 112 M832 112 L696 112" stroke="#000" stroke-opacity=".55" stroke-width="5" filter="url(#soft2)"/>
+    <path d="M170 109 L302 109 M830 109 L698 109" stroke="#000" stroke-opacity=".7" stroke-width="2"/>
+  </g>
   <!-- touchpad -->
   <g clip-path="url(#sil)">
     <path d="{TOUCHPAD}" fill="#000" opacity=".5" transform="translate(0 6)" filter="url(#soft6)"/>
@@ -261,6 +272,7 @@ def make(bg, theme, txt, glow=False):
     {FONT}
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">{stops}</linearGradient>
     <radialGradient id="glow" cx="0.5" cy="0.45" r="0.5"><stop offset="0" stop-color="#6A4CFF" stop-opacity=".55"/><stop offset="1" stop-color="#6A4CFF" stop-opacity="0"/></radialGradient>
+    <linearGradient id="bumper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{theme['bumper'][0]}"/><stop offset="1" stop-color="{theme['bumper'][1]}"/></linearGradient>
     <linearGradient id="shellGrad" x1="0" y1="0" x2="0" y2="1">{sh}</linearGradient>
     <linearGradient id="padGrad" x1="0" y1="0" x2="0" y2="1">{pad}</linearGradient>
     <linearGradient id="padGloss" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="{theme['pad_gloss']}"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
@@ -345,10 +357,10 @@ def make(bg, theme, txt, glow=False):
 
 BLACK = dict(shell=[(0, '#363A3D'), (0.5, '#25282B'), (1, '#16181A')], pad=[(0, '#2C2F33'), (1, '#17191C')],
              pad_gloss=.16, hl=.07, dark=.45, groove='#050607', lip='#B5BBC2', engrave_op=.3, rim=.25, top_light=.08,
-             btn=('#34363B', '#0C0D0F'), sym='#F4A8DA', shadow=.6, spec=.3, palm='#7A7E88', palm_op=.5, pad_edge=.08)
+             btn=('#34363B', '#0C0D0F'), bumper=('#5A5E64', '#1C1E21'), sym='#F4A8DA', shadow=.6, spec=.3, palm='#7A7E88', palm_op=.5, pad_edge=.08)
 WHITE = dict(shell=[(0, '#FFFFFF'), (0.55, '#EEEEF3'), (1, '#CDCED9')], pad=[(0, '#FFFFFF'), (1, '#E8E9EF')],
              pad_gloss=.5, hl=.45, dark=.3, groove='#8A8FA4', lip='#FFFFFF', engrave_op=.18, rim=.5, top_light=.25,
-             btn=('#FFFFFF', '#D5D6E0'), sym='#D07CCB', shadow=.45, spec=.3, palm='#A3A6BA', palm_op=.55, pad_edge=.8)
+             btn=('#FFFFFF', '#D5D6E0'), bumper=('#FFFFFF', '#CFD1DB'), sym='#D07CCB', shadow=.45, spec=.3, palm='#A3A6BA', palm_op=.55, pad_edge=.8)
 SUNSET = [(0, '#7E4FB3'), (0.5, '#DD6A9F'), (1, '#F5A863')]
 
 VARIANTS = {
