@@ -32,6 +32,8 @@ class AppSettings {
     s.codec = VideoCodec.values.firstWhere((c) => c.name == j['codec'], orElse: () => VideoCodec.h264);
     s.hardwareDecode = j['hw_decode'] as bool? ?? true;
     s.gpuRender = j['gpu_render'] as bool? ?? true;
+    final icon = j['app_icon'] as String?;
+    s.appIcon = appIcons.contains(icon) ? icon! : 'light';
     s.audioEnabled = j['audio'] as bool? ?? true;
     s.volume = (j['volume'] as num?)?.toDouble() ?? 1.0;
     s.audioBufferMs = j['audio_buffer'] as int? ?? 60;
@@ -103,6 +105,11 @@ class AppSettings {
 
   /// Windows: frames stay on the graphics card (D3D11), like PXPlay.
   bool gpuRender = true;
+
+  /// App icon: 'light' (white controller), 'sunset' (black), 'dark' (night).
+  String appIcon = 'light';
+  static const appIcons = ['light', 'sunset', 'dark'];
+  static const appIconLabels = {'light': 'Blanche', 'sunset': 'Noire', 'dark': 'Nuit'};
   bool audioEnabled = true;
   double volume = 1.0;
   int audioBufferMs = 60;
@@ -240,6 +247,7 @@ class AppSettings {
     'codec': codec.name,
     'hw_decode': hardwareDecode,
     'gpu_render': gpuRender,
+    'app_icon': appIcon,
     'audio': audioEnabled,
     'volume': volume,
     'audio_buffer': audioBufferMs,

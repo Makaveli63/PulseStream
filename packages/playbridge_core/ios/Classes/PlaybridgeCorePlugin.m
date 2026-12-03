@@ -215,6 +215,20 @@ static void PBOnFrame(void *user) {
     result(nil);
   } else if ([m isEqualToString:@"appGroupId"]) {
     result([PlaybridgeCorePlugin appGroupId]);
+  } else if ([m isEqualToString:@"setAppIcon"]) {
+    // Alternate icons from the asset catalog (AppIconDark, AppIconSunset).
+    NSString *v = [call.arguments isKindOfClass:[NSString class]] ? call.arguments : @"light";
+    NSString *name = [v isEqualToString:@"dark"] ? @"AppIconDark" : ([v isEqualToString:@"sunset"] ? @"AppIconSunset" : nil);
+    UIApplication *app = UIApplication.sharedApplication;
+    if (!app.supportsAlternateIcons) {
+      result(@NO);
+    } else if ((name == nil && app.alternateIconName == nil) || [name isEqualToString:app.alternateIconName]) {
+      result(@YES);
+    } else {
+      [app setAlternateIconName:name completionHandler:^(NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{ result(@(error == nil)); });
+      }];
+    }
   } else if ([m isEqualToString:@"widgetSave"]) {
     result([PlaybridgeCorePlugin widgetSave:call.arguments]);
   } else if ([m isEqualToString:@"networkInfo"]) {

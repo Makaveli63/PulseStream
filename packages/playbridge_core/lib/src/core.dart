@@ -494,6 +494,16 @@ class PulseStreamCore {
     }
   }
 
+  /// App icon: 'light' (white controller), 'sunset' (black controller) or
+  /// 'dark' (night). Home-screen icon on iOS/Android, window icon on PC.
+  Future<bool> setAppIcon(String variant) async {
+    try {
+      return await _channel.invokeMethod<bool>('setAppIcon', variant) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Vibrate the phone itself when no controller is connected (touch controls).
   bool phoneHaptics = true;
 

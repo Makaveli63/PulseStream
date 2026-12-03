@@ -193,6 +193,18 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointe
   } else if (strcmp(method, "setDualScreen") == 0) {
     gboolean on = args && fl_value_get_type(args) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(args);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(set_dual_screen(self, on)));
+  } else if (strcmp(method, "setAppIcon") == 0) {
+    const gchar* variant = args && fl_value_get_type(args) == FL_VALUE_TYPE_STRING ? fl_value_get_string(args) : "light";
+    gboolean ok = FALSE;
+    GtkWindow* window = get_window(self);
+    g_autofree gchar* exe = g_file_read_link("/proc/self/exe", nullptr);
+    if (window && exe) {
+      g_autofree gchar* dir = g_path_get_dirname(exe);
+      g_autofree gchar* name = g_strdup_printf("app_icon_%s.png", variant);
+      g_autofree gchar* icon = g_build_filename(dir, "data", "flutter_assets", "assets", "icon", name, nullptr);
+      ok = gtk_window_set_icon_from_file(window, icon, nullptr);
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(fl_value_new_bool(ok)));
   } else if (strcmp(method, "setKeepScreenOn") == 0 || strcmp(method, "rumble") == 0 ||
              strcmp(method, "setGamepadCapture") == 0) {
     // Not needed on Linux (SDL handles rumble natively).

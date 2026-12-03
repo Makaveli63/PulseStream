@@ -529,6 +529,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ),
         GlassSection(
+          header: 'Icône de l\'application',
+          footer: Platform.isIOS
+              ? 'iPhone : une confirmation s\'affiche au changement.'
+              : (Platform.isAndroid ? 'Android : l\'icône change sur l\'écran d\'accueil après quelques secondes.' : null),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
+              child: Row(
+                children: [
+                  for (final v in AppSettings.appIcons)
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () async {
+                          if (s.appIcon == v) return;
+                          _update(() => s.appIcon = v);
+                          await state.core.setAppIcon(v);
+                        },
+                        child: Column(
+                          children: [
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(22),
+                                border: Border.all(color: s.appIcon == v ? G.accent : Colors.transparent, width: 3),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(18),
+                                child: Image.asset('assets/icon/app_icon_$v.png', width: 76, height: 76),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(AppSettings.appIconLabels[v]!,
+                                style: G.caption.copyWith(color: s.appIcon == v ? G.accent : G.secondary)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        GlassSection(
           header: 'Avancé',
           children: [
             if (state.isMobile)

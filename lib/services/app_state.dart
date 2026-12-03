@@ -132,6 +132,8 @@ class AppState extends ChangeNotifier {
         settings = AppSettings.fromJson(jsonDecode(rawSettings) as Map<String, dynamic>);
       } catch (_) {}
     }
+    // Windows / Linux: the window icon is set at each start (phones keep it)
+    if (Platform.isWindows || Platform.isLinux) core.setAppIcon(settings.appIcon);
 
     if (isMobile) G.lite = !settings.fullEffects;
 

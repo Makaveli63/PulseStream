@@ -126,6 +126,33 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
                 }
             }
             "connectedGamepads" -> result.success(PlaybridgeGamepad.connectedGamepads())
+            "setAppIcon" -> {
+                // One launcher alias per icon (IconLight / IconDark / IconSunset):
+                // enable the chosen one, disable the others.
+                val variant = (call.arguments as? String) ?: "light"
+                val wanted = "Icon" + variant.replaceFirstChar { it.uppercase() }
+                try {
+                    val pm = context.packageManager
+                    val flags = PackageManager.GET_ACTIVITIES or PackageManager.MATCH_DISABLED_COMPONENTS
+                    val info = pm.getPackageInfo(context.packageName, flags)
+                    val aliases = info.activities?.map { it.name }?.filter { it.substringAfterLast('.').startsWith("Icon") } ?: emptyList()
+                    if (aliases.none { it.endsWith(".$wanted") }) {
+                        result.success(false)
+                    } else {
+                        for (name in aliases) {
+                            val on = name.endsWith(".$wanted")
+                            pm.setComponentEnabledSetting(
+                                android.content.ComponentName(context.packageName, name),
+                                if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                                PackageManager.DONT_KILL_APP,
+                            )
+                        }
+                        result.success(true)
+                    }
+                } catch (e: Exception) {
+                    result.error("icon", e.message, null)
+                }
+            }
             "networkInfo" -> {
                 val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
                 val caps = cm.getNetworkCapabilities(cm.activeNetwork)

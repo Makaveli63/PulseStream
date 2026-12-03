@@ -206,6 +206,29 @@ void PlaybridgeCorePlugin::HandleMethodCall(const flutter::MethodCall<flutter::E
   } else if (method == "setDualScreen") {
     const auto* on = std::get_if<bool>(call.arguments());
     result->Success(SetDualScreen(on && *on));
+  } else if (method == "setAppIcon") {
+    // Window / taskbar icon (the .exe icon itself can't change at runtime).
+    const auto* v = std::get_if<std::string>(call.arguments());
+    std::string variant = v ? *v : "light";
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring path(exe);
+    path = path.substr(0, path.find_last_of(L"\\/") + 1) + L"data\\flutter_assets\\assets\\icon\\app_icon_" +
+           std::wstring(variant.begin(), variant.end()) + L".ico";
+    bool ok = false;
+    if (auto* view = registrar_->GetView()) {
+      HWND hwnd = GetAncestor(view->GetNativeWindow(), GA_ROOT);
+      HICON big = static_cast<HICON>(LoadImageW(nullptr, path.c_str(), IMAGE_ICON, GetSystemMetrics(SM_CXICON),
+                                                GetSystemMetrics(SM_CYICON), LR_LOADFROMFILE));
+      HICON small = static_cast<HICON>(LoadImageW(nullptr, path.c_str(), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
+                                                  GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE));
+      if (hwnd && big && small) {
+        SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big));
+        SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(small));
+        ok = true;
+      }
+    }
+    result->Success(flutter::EncodableValue(ok));
   } else if (method == "setKeepScreenOn") {
     const auto* on = std::get_if<bool>(call.arguments());
     SetThreadExecutionState(on && *on ? (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) : ES_CONTINUOUS);
