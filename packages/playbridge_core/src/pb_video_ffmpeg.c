@@ -545,7 +545,14 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 		// Behind? Skip the GPU download and RGBA conversion (the slow part)
 		// of every frame but the newest, so the stream catches up instead of
 		// dropping packets the next frames depend on.
-		if(queue_pending(v))
+		// (Not with D3D11: drawing a frame on the GPU costs almost nothing, and
+		// skipping them made the picture stutter on every network burst.)
+#ifdef _WIN32
+		const bool gpu_present = v->frame->format == AV_PIX_FMT_D3D11 && pb_d3d11_device();
+#else
+		const bool gpu_present = false;
+#endif
+		if(!gpu_present && queue_pending(v))
 		{
 			av_frame_unref(v->frame);
 			continue;

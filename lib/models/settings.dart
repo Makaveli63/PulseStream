@@ -89,7 +89,8 @@ class AppSettings {
     if (remap is List && remap.length == 18) s.remap = [for (final v in remap) v as int];
     s.stickFlags = j['stick_flags'] as int? ?? 0;
     s.comboShortcuts = j['combo_shortcuts'] as bool? ?? true;
-    s.autoQuality = j['auto_quality'] as bool? ?? true;
+    // Like PXPlay: the resolution never drops by itself (old default was on).
+    s.autoQuality = j['auto_quality_v2'] == true && (j['auto_quality'] as bool? ?? false);
     s.lensMode = j['lens_mode'] as int? ?? 0;
     final lr = j['lens_region'];
     if (lr is List && lr.length == 4) s.lensRegion = [for (final v in lr) (v as num).toDouble()];
@@ -229,7 +230,7 @@ class AppSettings {
   bool comboShortcuts = true;
 
   /// Lowers the resolution by itself when the connection stays poor.
-  bool autoQuality = true;
+  bool autoQuality = false;
 
   // ---- map / lens (zoomed part of the picture, e.g. the GTA mini-map)
   /// 0 off, 1 floating over the game, 2 dual screen (PC: second monitor)
@@ -294,6 +295,7 @@ class AppSettings {
     'stick_flags': stickFlags,
     'combo_shortcuts': comboShortcuts,
     'auto_quality': autoQuality,
+    'auto_quality_v2': true,
     'lens_mode': lensMode,
     'lens_region': lensRegion,
     'lens_overlay': lensOverlay,
