@@ -6,6 +6,7 @@
 #include "pb_internal.h"
 
 #include <chiaki/thread.h>
+#include <chiaki/time.h>
 
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
@@ -17,6 +18,8 @@
 #include <libavutil/hwcontext_d3d11va.h>
 #endif
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -57,6 +60,9 @@ typedef struct {
 	int q_head, q_count;
 	bool wait_key; // references lost: skip until the next key frame
 	bool chiaki_codec_h265;
+	// diagnostics (Journal every 5 s): packets in, frames out of the
+	// decoder, frames shown, packets skipped waiting for a key frame
+	uint64_t n_in, n_dec, n_shown, n_skip, n_overrun, stat_ms;
 } PBVideo;
 
 static PBVideo g_video;
@@ -70,6 +76,50 @@ PB_API void pb_video_set_frame_listener(PBFrameListener listener, void *user)
 {
 	g_listener_user = user;
 	g_listener = listener;
+}
+
+// FFmpeg's own warnings and errors (corrupt slices, concealment...) into the
+// Journal, at most a few per second.
+static void pb_av_log(void *avcl, int level, const char *fmt, va_list vl)
+{
+	(void)avcl;
+	if(level > AV_LOG_WARNING)
+		return;
+	static uint64_t win_ms = 0;
+	static int count = 0;
+	uint64_t now = chiaki_time_now_monotonic_ms();
+	if(now - win_ms > 1000)
+	{
+		win_ms = now;
+		count = 0;
+	}
+	if(++count > 5)
+		return;
+	char buf[256];
+	vsnprintf(buf, sizeof(buf), fmt, vl);
+	size_t n = strlen(buf);
+	while(n && (buf[n - 1] == '\n' || buf[n - 1] == '\r'))
+		buf[--n] = 0;
+	if(n)
+		CHIAKI_LOGW(&pb_log, "FFmpeg: %s", buf);
+}
+
+static void video_stats(PBVideo *v)
+{
+	uint64_t now = chiaki_time_now_monotonic_ms();
+	if(!v->stat_ms)
+	{
+		v->stat_ms = now;
+		return;
+	}
+	if(now - v->stat_ms < 5000)
+		return;
+	CHIAKI_LOGI(&pb_log, "Vidéo 5 s : reçues %llu, décodées %llu, affichées %llu, sautées %llu, débordements %llu (%s)",
+			(unsigned long long)v->n_in, (unsigned long long)v->n_dec, (unsigned long long)v->n_shown,
+			(unsigned long long)v->n_skip, (unsigned long long)v->n_overrun,
+			v->hw_device ? (v->hw_fmt == AV_PIX_FMT_D3D11 ? "d3d11va" : av_get_pix_fmt_name(v->hw_fmt)) : "logiciel");
+	v->n_in = v->n_dec = v->n_shown = v->n_skip = v->n_overrun = 0;
+	v->stat_ms = now;
 }
 
 static void ensure_mutex(void)
@@ -186,6 +236,9 @@ ChiakiErrorCode pb_video_start(const PBVideoParams *params)
 	ensure_mutex();
 	pb_video_stop();
 	PBVideo *v = &g_video;
+	av_log_set_callback(pb_av_log);
+	v->n_in = v->n_dec = v->n_shown = v->n_skip = v->n_overrun = 0;
+	v->stat_ms = 0;
 
 	const AVCodec *codec = avcodec_find_decoder(chiaki_codec_is_h265(params->codec) ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264);
 	if(!codec)
@@ -420,10 +473,12 @@ static bool queue_pending(PBVideo *v)
 
 static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 {
+	video_stats(v);
 	if(v->wait_key)
 	{
 		if(!is_key_frame(buf, buf_size, v->chiaki_codec_h265))
 		{
+			v->n_skip++;
 			pb_request_idr();
 			return false;
 		}
@@ -447,6 +502,7 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 
 	while((r = avcodec_receive_frame(v->ctx, v->frame)) == 0)
 	{
+		v->n_dec++;
 		// Behind? Skip the GPU download and RGBA conversion (the slow part)
 		// of every frame but the newest, so the stream catches up instead of
 		// dropping packets the next frames depend on.
@@ -463,6 +519,7 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 			v->front_w = v->frame->width;
 			v->front_h = v->frame->height;
 			v->presented++;
+			v->n_shown++;
 			chiaki_mutex_unlock(&v->frame_mutex);
 			av_frame_unref(v->frame);
 			PBFrameListener l = g_listener;
@@ -483,6 +540,7 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 			src = v->sw_frame;
 		}
 		present_frame(v, src);
+		v->n_shown++;
 		av_frame_unref(v->sw_frame);
 		av_frame_unref(v->frame);
 	}
@@ -542,9 +600,11 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 		// decoder hopelessly behind: start over (the next frames resync)
 		CHIAKI_LOGW(&pb_log, "Video decoder overrun, dropping %d queued frames", v->q_count);
 		queue_clear(v);
+		v->n_overrun++;
 		v->wait_key = true;
 		pb_request_idr();
 	}
+	v->n_in++;
 	int tail = (v->q_head + v->q_count) % PB_VQ_SIZE;
 	v->q_data[tail] = copy;
 	v->q_size[tail] = buf_size;
