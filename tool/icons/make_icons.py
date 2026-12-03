@@ -8,6 +8,7 @@
 #   then (root): python3 tool/icons/export.py   (Android, iOS, Windows, app assets)
 # The outlines come from tool/icons/trace.py (front photo of the controller).
 import math
+import re
 import os
 
 ROOT = 'assets/icon/'
@@ -70,6 +71,25 @@ TOUCHPAD = mirror([
 
 def bez(p0,p1,p2,t):
     u=1-t; return (u*u*p0[0]+2*u*t*p1[0]+t*t*p2[0], u*u*p0[1]+2*u*t*p1[1]+t*t*p2[1])
+def shift(d, dx, dy):
+    """Moves an absolute path (number pairs only) by dx, dy."""
+    nums = re.split(r'(-?\d+(?:\.\d+)?)', d)
+    out, k = [], 0
+    for tok in nums:
+        if re.fullmatch(r'-?\d+(?:\.\d+)?', tok):
+            v = float(tok) + (dx if k % 2 == 0 else dy)
+            out.append(f'{v:.1f}'); k += 1
+        else:
+            out.append(tok)
+    return ''.join(out)
+
+
+def inner(d, dx, dy, col, op, blur):
+    """Inner shadow / light of a shape: the band left uncovered by a shifted copy."""
+    return (f'<path d="M-300 -300 H1300 V1100 H-300 Z {shift(d, dx, dy)}" fill-rule="evenodd" '
+            f'fill="{col}" opacity="{op}" filter="url(#{blur})"/>')
+
+
 def palm(x, y, h, lean, col, op):
     """Palm tree: slender curved trunk, arched fronds made of fine leaflets."""
     top = (x + lean, y - h); ctrl = (x + lean * 0.05, y - h * 0.55)
@@ -149,9 +169,12 @@ def face_button(cx, cy, symbol, sym_col):
         'square': f'<rect x="{cx - 13}" y="{cy - 13}" width="26" height="26" rx="3"/>',
     }
     return f'''
-    <circle cx="{cx}" cy="{cy + 4}" r="28" fill="#000" opacity=".45" filter="url(#soft4)"/>
+    <circle cx="{cx}" cy="{cy}" r="31" fill="#000" opacity=".55" filter="url(#soft2)"/>
+    <circle cx="{cx + 3}" cy="{cy + 7}" r="27" fill="#000" opacity=".6" filter="url(#soft4)"/>
     <circle cx="{cx}" cy="{cy}" r="27" fill="url(#btn)"/>
     <circle cx="{cx}" cy="{cy}" r="27" fill="url(#btnHi)"/>
+    <circle cx="{cx}" cy="{cy}" r="26" fill="none" stroke="url(#stickEdge)" stroke-width="1.5"/>
+    <ellipse cx="{cx - 9}" cy="{cy - 15}" rx="10" ry="5" fill="#fff" opacity=".35" transform="rotate(-25 {cx - 9} {cy - 15})"/>
     <g fill="none" stroke="{sym_col}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" filter="url(#symGlow)">{shapes[symbol]}</g>'''
 
 
@@ -169,11 +192,14 @@ def dpad(cx, cy, col):
 
 def stick(cx, cy):
     return f'''
-    <circle cx="{cx}" cy="{cy}" r="60" fill="#07070A"/>
-    <circle cx="{cx}" cy="{cy + 7}" r="49" fill="#000" opacity=".6" filter="url(#soft6)"/>
-    <circle cx="{cx}" cy="{cy}" r="47" fill="url(#stickRim)"/>
-    <circle cx="{cx}" cy="{cy + 2}" r="35" fill="url(#stickDish)"/>
-    <ellipse cx="{cx - 12}" cy="{cy - 26}" rx="22" ry="8" fill="#fff" opacity=".18"/>'''
+    <circle cx="{cx}" cy="{cy}" r="62" fill="#000" opacity=".8"/>
+    <circle cx="{cx + 5}" cy="{cy + 12}" r="52" fill="#000" opacity=".75" filter="url(#soft6)"/>
+    <circle cx="{cx}" cy="{cy}" r="48" fill="url(#stickRim)"/>
+    <circle cx="{cx}" cy="{cy}" r="48" fill="none" stroke="url(#stickEdge)" stroke-width="2.5"/>
+    <circle cx="{cx}" cy="{cy + 1}" r="36" fill="url(#stickDish)"/>
+    <circle cx="{cx}" cy="{cy + 1}" r="36" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="2"/>
+    <path d="M{cx - 30} {cy + 16} A33 33 0 0 0 {cx + 30} {cy + 16}" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="3" stroke-linecap="round"/>
+    <path d="M{cx - 38} {cy - 18} A42 42 0 0 1 {cx + 10} {cy - 41}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="4" stroke-linecap="round" filter="url(#soft2)"/>'''
 
 
 def controller(theme):
@@ -182,27 +208,46 @@ def controller(theme):
   <!-- shadow on the ground -->
   <ellipse cx="500" cy="700" rx="380" ry="38" fill="#000" opacity="{t['shadow']}" filter="url(#ground)"/>
   <!-- shoulder buttons -->
-  <g filter="url(#raise)">
+  <g filter="url(#volS)">
     <path d="M190 110 C198 84 226 70 256 70 C280 70 292 80 294 100 L294 112 Z" fill="url(#shellGrad)"/>
     <path d="M810 110 C802 84 774 70 744 70 C720 70 708 80 706 100 L706 112 Z" fill="url(#shellGrad)"/>
   </g>
-  <!-- body -->
-  <g filter="url(#raise)">
+  <!-- body: one rounded volume lit from the top left -->
+  <g filter="url(#vol)">
     <path d="{SILHOUETTE}" fill="url(#shellGrad)"/>
+    <g clip-path="url(#sil)">
+      {engraving(t['groove'], t['lip'], t['engrave_op'])}
+      <!-- seam: the iridescent centre sits slightly lower than the shell -->
+      <path d="{CHASSIS}" fill="#000" opacity=".55" transform="translate(-3 -5)" filter="url(#soft4)"/>
+      <path d="{CHASSIS}" fill="url(#chassis)"/>
+      <path d="{CHASSIS}" fill="url(#chassisSheen)"/>
+      <path d="{CHASSIS}" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2" transform="translate(1 1.5)"/>
+    </g>
   </g>
   <g clip-path="url(#sil)">
-    {engraving(t['groove'], t['lip'], t['engrave_op'])}
-    <!-- iridescent centre -->
-    <g filter="url(#raise)"><path d="{CHASSIS}" fill="url(#chassis)"/></g>
-    <path d="{CHASSIS}" fill="url(#chassisSheen)"/>
-    <!-- shading: light from the top, darker towards the grips -->
+    <!-- grips turn away from the light -->
     <path d="{SILHOUETTE}" fill="url(#shade)"/>
+    <!-- volume: light on the top-left curve, shade on the bottom-right -->
+    {inner(SILHOUETTE, 26, 34, '#fff', t['hl'] * 0.9, 'blur30')}
+    {inner(SILHOUETTE, -34, -46, '#000', t['dark'], 'blur30')}
+    <!-- studio reflections on the curved shell -->
+    <ellipse cx="250" cy="190" rx="170" ry="62" fill="#fff" opacity="{t['hl']}" transform="rotate(-18 250 190)" filter="url(#blur30)"/>
+    <ellipse cx="780" cy="185" rx="120" ry="44" fill="#fff" opacity="{t['hl'] * 0.6}" transform="rotate(16 780 185)" filter="url(#blur30)"/>
+    <ellipse cx="130" cy="460" rx="22" ry="120" fill="#fff" opacity="{t['hl'] * 0.7}" transform="rotate(8 130 460)" filter="url(#blur30)"/>
+    <!-- reflection across the iridescent centre -->
+    <g clip-path="url(#chs)">
+      <ellipse cx="470" cy="292" rx="170" ry="16" fill="#fff" opacity=".45" filter="url(#soft6)"/>
+      {inner(CHASSIS, -18, -26, '#000', .45, 'blur18')}
+      {inner(CHASSIS, 12, 16, '#fff', .35, 'blur18')}
+    </g>
+    <!-- edge darkening (ambient occlusion along the rim) -->
+    <path d="{SILHOUETTE}" fill="none" stroke="#000" stroke-opacity=".45" stroke-width="22" filter="url(#soft6)"/>
   </g>
-  <!-- rim highlight -->
-  <path d="{SILHOUETTE}" fill="none" stroke="#fff" stroke-opacity="{t['rim']}" stroke-width="3"/>
+  <!-- rim highlight on the upper edge -->
+  <path d="{SILHOUETTE}" fill="none" stroke="url(#rimGrad)" stroke-width="2.5"/>
   <!-- touchpad -->
-  <path d="{TOUCHPAD}" fill="#000" opacity=".35" transform="translate(0 4)" filter="url(#soft4)"/>
-  <path d="{TOUCHPAD}" fill="url(#padGrad)"/>
+  <path d="{TOUCHPAD}" fill="#000" opacity=".5" transform="translate(0 6)" filter="url(#soft6)"/>
+  <g filter="url(#volS)"><path d="{TOUCHPAD}" fill="url(#padGrad)"/></g>
   <path d="{TOUCHPAD}" fill="url(#padGloss)"/>
   <path d="{TOUCHPAD}" fill="none" stroke="#fff" stroke-opacity="{t['pad_edge']}" stroke-width="2"/>
   <clipPath id="padClip"><path d="{TOUCHPAD}"/></clipPath>
@@ -217,7 +262,7 @@ def controller(theme):
   <g fill="#000" opacity=".55">{''.join(f'<circle cx="{458 + 14 * i}" cy="{290 + 11 * j}" r="3.2"/>' for i in range(7) for j in range(2))}</g>
   {stick(353, 364)}{stick(647, 364)}
   <!-- centre button and mic -->
-  <circle cx="500" cy="364" r="16" fill="url(#btn)" filter="url(#raise)"/>
+  <circle cx="502" cy="369" r="17" fill="#000" opacity=".6" filter="url(#soft4)"/><circle cx="500" cy="364" r="16" fill="url(#btn)"/><circle cx="500" cy="364" r="16" fill="url(#btnHi)"/>
   <rect x="480" y="400" width="40" height="9" rx="4.5" fill="url(#btn)"/>
   {dpad(232, 241, t['sym'])}
   {face_button(768, 178, 'tri', t['sym'])}{face_button(832, 241, 'circle', t['sym'])}
@@ -236,7 +281,7 @@ def make(bg, theme, txt, glow=False):
     <radialGradient id="glow" cx="0.5" cy="0.45" r="0.5"><stop offset="0" stop-color="#6A4CFF" stop-opacity=".55"/><stop offset="1" stop-color="#6A4CFF" stop-opacity="0"/></radialGradient>
     <linearGradient id="shellGrad" x1="0" y1="0" x2="0" y2="1">{sh}</linearGradient>
     <linearGradient id="padGrad" x1="0" y1="0" x2="0" y2="1">{pad}</linearGradient>
-    <linearGradient id="padGloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="{theme['pad_gloss']}"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="padGloss" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="{theme['pad_gloss']}"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
     <linearGradient id="chassis" x1="0" y1="0" x2="0.35" y2="1">
       <stop offset="0" stop-color="#63C6FF"/><stop offset="0.2" stop-color="#3F84FF"/><stop offset="0.5" stop-color="#4A4BE0"/><stop offset="0.8" stop-color="#7A3FD2"/><stop offset="1" stop-color="#9A44C8"/>
     </linearGradient>
@@ -246,11 +291,14 @@ def make(bg, theme, txt, glow=False):
     <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="{theme['top_light']}"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/><stop offset=".75" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></linearGradient>
     <radialGradient id="btn" cx="0.4" cy="0.3" r="0.8"><stop offset="0" stop-color="{theme['btn'][0]}"/><stop offset="1" stop-color="{theme['btn'][1]}"/></radialGradient>
     <radialGradient id="btnHi" cx="0.38" cy="0.22" r="0.5"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-    <radialGradient id="stickRim" cx="0.45" cy="0.3" r="0.75"><stop offset="0" stop-color="#4A4A55"/><stop offset="1" stop-color="#141418"/></radialGradient>
-    <radialGradient id="stickDish" cx="0.5" cy="0.62" r="0.7"><stop offset="0" stop-color="#3A3A44"/><stop offset=".7" stop-color="#1C1C22"/><stop offset="1" stop-color="#0C0C10"/></radialGradient>
+    <radialGradient id="stickRim" cx="0.38" cy="0.28" r="0.8"><stop offset="0" stop-color="#5A5A66"/><stop offset=".55" stop-color="#26262E"/><stop offset="1" stop-color="#0A0A0D"/></radialGradient>
+    <radialGradient id="stickDish" cx="0.58" cy="0.72" r="0.85"><stop offset="0" stop-color="#3C3C47"/><stop offset=".6" stop-color="#1E1E25"/><stop offset="1" stop-color="#08080B"/></radialGradient>
     <linearGradient id="txt" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="{txt[0]}"/><stop offset="1" stop-color="{txt[1]}"/></linearGradient>
     <clipPath id="sq"><rect width="1024" height="1024" rx="230"/></clipPath>
     <clipPath id="sil"><path d="{SILHOUETTE}"/></clipPath>
+    <clipPath id="chs"><path d="{CHASSIS}"/></clipPath>
+    <filter id="blur18" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="18"/></filter>
+    <filter id="blur30" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="30"/></filter>
     <!-- raised surfaces: soft bevel lit from the top left -->
     <filter id="raise" x="-10%" y="-10%" width="120%" height="130%">
       <feGaussianBlur in="SourceAlpha" stdDeviation="6" result="blur"/>
@@ -260,6 +308,36 @@ def make(bg, theme, txt, glow=False):
       <feComposite in="spec" in2="SourceAlpha" operator="in" result="specIn"/>
       <feComposite in="SourceGraphic" in2="specIn" operator="arithmetic" k1="0" k2="1" k3="{theme['spec']}" k4="0"/>
     </filter>
+    <!-- rounded volume: height map from the blurred outline, diffuse + specular light -->
+    <filter id="vol" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="12" result="h"/>
+      <feDiffuseLighting in="h" surfaceScale="9" diffuseConstant="1.2" lighting-color="#fff" result="d">
+        <feDistantLight azimuth="235" elevation="52"/>
+      </feDiffuseLighting>
+      <feComposite in="d" in2="SourceAlpha" operator="in" result="dIn"/>
+      <feBlend in="SourceGraphic" in2="dIn" mode="multiply" result="lit"/>
+      <feSpecularLighting in="h" surfaceScale="9" specularConstant="1" specularExponent="20" lighting-color="#fff" result="s">
+        <feDistantLight azimuth="235" elevation="40"/>
+      </feSpecularLighting>
+      <feComposite in="s" in2="SourceAlpha" operator="in" result="sIn"/>
+      <feComposite in="lit" in2="sIn" operator="arithmetic" k1="0" k2="1" k3="{theme['spec']}" k4="0"/>
+    </filter>
+    <filter id="volS" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="9" result="h"/>
+      <feDiffuseLighting in="h" surfaceScale="10" diffuseConstant="1.2" lighting-color="#fff" result="d">
+        <feDistantLight azimuth="235" elevation="55"/>
+      </feDiffuseLighting>
+      <feComposite in="d" in2="SourceAlpha" operator="in" result="dIn"/>
+      <feBlend in="SourceGraphic" in2="dIn" mode="multiply" result="lit"/>
+      <feSpecularLighting in="h" surfaceScale="10" specularConstant=".9" specularExponent="25" lighting-color="#fff" result="s">
+        <feDistantLight azimuth="235" elevation="42"/>
+      </feSpecularLighting>
+      <feComposite in="s" in2="SourceAlpha" operator="in" result="sIn"/>
+      <feComposite in="lit" in2="sIn" operator="arithmetic" k1="0" k2="1" k3="{theme['spec']}" k4="0"/>
+    </filter>
+    <filter id="soft2"><feGaussianBlur stdDeviation="2"/></filter>
+    <linearGradient id="rimGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="{theme['rim']}"/><stop offset=".3" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="stickEdge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".6"/></linearGradient>
     <filter id="ground" x="-20%" y="-200%" width="140%" height="500%"><feGaussianBlur stdDeviation="26"/></filter>
     <filter id="soft4"><feGaussianBlur stdDeviation="4"/></filter>
     <filter id="soft6"><feGaussianBlur stdDeviation="6"/></filter>
@@ -283,12 +361,12 @@ def make(bg, theme, txt, glow=False):
 '''
 
 
-BLACK = dict(shell=[(0, '#26262C'), (0.5, '#141418'), (1, '#060608')], pad=[(0, '#1E1E24'), (1, '#0C0C0F')],
-             pad_gloss=.12, groove='#000000', lip='#FFFFFF', engrave_op=.1, rim=.08, top_light=.06,
-             btn=('#26262D', '#09090C'), sym='#F0B0EE', shadow=.6, spec=.22, palm='#6A6A7A', palm_op=.45, pad_edge=.10)
+BLACK = dict(shell=[(0, '#3A3A42'), (0.5, '#2A2A31'), (1, '#1A1A1F')], pad=[(0, '#1E1E24'), (1, '#0C0C0F')],
+             pad_gloss=.2, hl=.22, dark=.7, groove='#000000', lip='#FFFFFF', engrave_op=.1, rim=.3, top_light=.1,
+             btn=('#26262D', '#09090C'), sym='#F0B0EE', shadow=.6, spec=.32, palm='#6A6A7A', palm_op=.45, pad_edge=.10)
 WHITE = dict(shell=[(0, '#FFFFFF'), (0.55, '#ECECF2'), (1, '#C9CAD6')], pad=[(0, '#FFFFFF'), (1, '#E6E7EE')],
-             pad_gloss=.5, groove='#6A6F86', lip='#FFFFFF', engrave_op=.12, rim=.5, top_light=.25,
-             btn=('#FFFFFF', '#D5D6E0'), sym='#C77AD8', shadow=.45, spec=.25, palm='#9EA1B6', palm_op=.55, pad_edge=.8)
+             pad_gloss=.5, hl=.5, dark=.32, groove='#6A6F86', lip='#FFFFFF', engrave_op=.12, rim=.5, top_light=.25,
+             btn=('#FFFFFF', '#D5D6E0'), sym='#C77AD8', shadow=.45, spec=.3, palm='#9EA1B6', palm_op=.55, pad_edge=.8)
 SUNSET = [(0, '#7E4FB3'), (0.5, '#DD6A9F'), (1, '#F5A863')]
 
 VARIANTS = {
