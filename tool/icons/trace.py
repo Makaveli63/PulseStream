@@ -1,6 +1,6 @@
 # Outline of the controller from a front photo on a white background:
-# Fourier-smoothed, symmetric. Usage: python3 tool/icons/trace.py photo.jpg [harmonics]
-# Prints the bounds and writes sil_f.txt (SVG path, icon coordinates).
+# Fourier-smoothed (extra smooth along the top), exactly symmetric.
+# Usage: python3 tool/icons/trace.py photo.jpg [harmonics]  -> sil_f.txt (SVG path)
 import cv2, numpy as np, sys
 P=12
 im=cv2.copyMakeBorder(cv2.imread(sys.argv[1]),0,0,P,P,cv2.BORDER_CONSTANT,value=(255,255,255)); h,w=im.shape[:2]
@@ -18,12 +18,35 @@ pts=max(cs,key=cv2.contourArea)[:,0,:].astype(float)/4
 d=np.r_[0,np.cumsum(np.hypot(*np.diff(np.r_[pts,pts[:1]],axis=0).T))]
 N=1024; t=np.linspace(0,d[-1],N,endpoint=False)
 x=np.interp(t,d,np.r_[pts[:,0],pts[0,0]]); y=np.interp(t,d,np.r_[pts[:,1],pts[0,1]])
-z=x+1j*y; F=np.fft.fft(z); K=int(sys.argv[2]) if len(sys.argv)>2 else 40
-F[K+1:N-K]=0; z=np.fft.ifft(F)
+z0=x+1j*y; F0=np.fft.fft(z0); K=int(sys.argv[2]) if len(sys.argv)>2 else 40
+F=F0.copy(); F[K+1:N-K]=0; z=np.fft.ifft(F)
+F2=F0.copy(); F2[11:N-10]=0; z2=np.fft.ifft(F2)
 xs=OX+z.real*S; ys=OY+(z.imag-Y0)*S
+xs2=OX+z2.real*S; ys2=OY+(z2.imag-Y0)*S
+# top edge: much smoother (blend towards the low-harmonic outline above y 170)
+w=np.clip((170-ys)/50,0,1)
+xs=xs*(1-w)+xs2*w; ys=ys*(1-w)+ys2*w
+# between the two notches the top is one gentle arc (touchpad edge)
+mid=np.abs(xs-500)<175
+top=mid&(ys<140)
+if top.any():
+    yc=np.polyfit((xs[top]-500)**2, ys[top], 1)
+    k=np.clip((175-np.abs(xs-500))/40,0,1)*top
+    ys=ys*(1-k)+np.polyval(yc,(xs-500)**2)*k
+# exact symmetry: mirror the left half
+
 # symmetrize numerically: mirror about x=500 by averaging with flipped contour is complex; contour already symmetric-ish
+i0=int(np.argmin(np.where(np.abs(xs-500)<60, ys, 1e9)))
+xs=np.roll(xs,-i0); ys=np.roll(ys,-i0)
+# left half: from top centre going left (pick direction with x decreasing)
+if xs[5]>xs[0]: xs=xs[::-1].copy(); ys=ys[::-1].copy(); xs=np.roll(xs,1); ys=np.roll(ys,1)
+j=int(np.argmax(np.where(np.abs(xs-500)<80, ys, -1e9)))
+L=list(zip(xs[:j+1],ys[:j+1]))
+Lx=[500.0]+[p[0] for p in L[1:-1]]+[500.0]; Ly=[p[1] for p in L]
 step=8
-pp=[(xs[i],ys[i]) for i in range(0,N,step)]
+left=[(Lx[i],Ly[i]) for i in range(0,len(Lx)-1,step)]+[(500.0,Ly[-1])]
+right=[(1000-a,b) for a,b in left[-2:0:-1]]
+pp=left+right
 n=len(pp); dd=f'M{pp[0][0]:.1f} {pp[0][1]:.1f} '
 for i in range(n):
     p0,p1,p2,p3=pp[i-1],pp[i],pp[(i+1)%n],pp[(i+2)%n]
