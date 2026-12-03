@@ -837,6 +837,17 @@ static bool session_video_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost,
 // chiaki-ng's haptics-to-rumble fallback, so every controller (and the
 // phone itself) still vibrates. Throttled to ~30 updates/s.
 
+void pb_request_idr(void)
+{
+	static uint64_t last_ms = 0;
+	uint64_t now = chiaki_time_now_monotonic_ms();
+	if(!g_session_connected || now - last_ms < 500)
+		return;
+	last_ms = now;
+	CHIAKI_LOGI(&pb_log, "Requesting a key frame");
+	chiaki_session_request_idr(&g_session);
+}
+
 static void haptics_frame_cb(uint8_t *buf, size_t buf_size, void *user)
 {
 	(void)user;

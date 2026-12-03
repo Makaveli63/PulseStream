@@ -48,6 +48,8 @@ typedef struct {
 	uint8_t *q_data[PB_VQ_SIZE];
 	size_t q_size[PB_VQ_SIZE];
 	int q_head, q_count;
+	bool wait_key; // references lost: skip until the next key frame
+	bool chiaki_codec_h265;
 } PBVideo;
 
 static PBVideo g_video;
@@ -167,9 +169,9 @@ ChiakiErrorCode pb_video_start(const PBVideoParams *params)
 		return CHIAKI_ERR_MEMORY;
 	v->ctx->opaque = v;
 	v->ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
-	v->ctx->thread_type = FF_THREAD_SLICE; // frame threading adds latency
-	v->ctx->thread_count = 0;
 	v->ctx->get_format = get_format;
+	v->chiaki_codec_h265 = chiaki_codec_is_h265(params->codec);
+	v->wait_key = false;
 
 	v->hw_device = NULL;
 	v->hw_fmt = AV_PIX_FMT_NONE;
@@ -178,6 +180,20 @@ ChiakiErrorCode pb_video_start(const PBVideoParams *params)
 		try_init_hw(v, codec);
 		if(v->hw_device)
 			v->ctx->hw_device_ctx = av_buffer_ref(v->hw_device);
+	}
+	if(v->hw_device)
+	{
+		v->ctx->thread_type = FF_THREAD_SLICE;
+		v->ctx->thread_count = 1;
+	}
+	else
+	{
+		// The console sends one slice per frame, so slice threads leave a
+		// single core decoding: too slow for 1080p60 on many PCs. Three frame
+		// threads keep up for about two frames (~33 ms) of extra latency.
+		v->ctx->flags &= ~AV_CODEC_FLAG_LOW_DELAY;
+		v->ctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+		v->ctx->thread_count = 3;
 	}
 
 	if(avcodec_open2(v->ctx, codec, NULL) < 0)
@@ -261,7 +277,7 @@ static void present_frame(PBVideo *v, AVFrame *src)
 		v->back_cap = needed;
 	}
 	v->sws = sws_getCachedContext(v->sws, w, h, (enum AVPixelFormat)src->format,
-			w, h, AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL, NULL, NULL);
+			w, h, AV_PIX_FMT_RGBA, SWS_FAST_BILINEAR, NULL, NULL, NULL);
 	if(!v->sws)
 		return;
 	uint8_t *dst_data[4] = { v->back, NULL, NULL, NULL };
@@ -285,8 +301,46 @@ static void present_frame(PBVideo *v, AVFrame *src)
 		l(g_listener_user);
 }
 
+// True if the Annex-B access unit holds an IDR / IRAP picture.
+static bool is_key_frame(const uint8_t *buf, size_t size, bool h265)
+{
+	for(size_t i = 0; i + 3 < size; i++)
+	{
+		if(buf[i] != 0 || buf[i + 1] != 0 || buf[i + 2] != 1)
+			continue;
+		uint8_t nal = buf[i + 3];
+		if(h265)
+		{
+			int type = (nal >> 1) & 0x3f;
+			if(type >= 16 && type <= 21)
+				return true;
+		}
+		else if((nal & 0x1f) == 5)
+			return true;
+		i += 2;
+	}
+	return false;
+}
+
+static bool queue_pending(PBVideo *v)
+{
+	chiaki_mutex_lock(&v->q_mutex);
+	bool pending = v->q_count > 0;
+	chiaki_mutex_unlock(&v->q_mutex);
+	return pending;
+}
+
 static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 {
+	if(v->wait_key)
+	{
+		if(!is_key_frame(buf, buf_size, v->chiaki_codec_h265))
+		{
+			pb_request_idr();
+			return false;
+		}
+		v->wait_key = false;
+	}
 	v->pkt->data = buf;
 	v->pkt->size = (int)buf_size;
 	int r = avcodec_send_packet(v->ctx, v->pkt);
@@ -295,11 +349,24 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 		char errbuf[128];
 		av_strerror(r, errbuf, sizeof(errbuf));
 		CHIAKI_LOGW(&pb_log, "avcodec_send_packet: %s", errbuf);
+		if(r != AVERROR_EOF)
+		{
+			v->wait_key = true;
+			pb_request_idr();
+		}
 		return false;
 	}
 
 	while((r = avcodec_receive_frame(v->ctx, v->frame)) == 0)
 	{
+		// Behind? Skip the GPU download and RGBA conversion (the slow part)
+		// of every frame but the newest, so the stream catches up instead of
+		// dropping packets the next frames depend on.
+		if(queue_pending(v))
+		{
+			av_frame_unref(v->frame);
+			continue;
+		}
 		AVFrame *src = v->frame;
 		if(v->hw_device && v->frame->format == v->hw_fmt)
 		{
@@ -371,6 +438,8 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 		// decoder hopelessly behind: start over (the next frames resync)
 		CHIAKI_LOGW(&pb_log, "Video decoder overrun, dropping %d queued frames", v->q_count);
 		queue_clear(v);
+		v->wait_key = true;
+		pb_request_idr();
 	}
 	int tail = (v->q_head + v->q_count) % PB_VQ_SIZE;
 	v->q_data[tail] = copy;

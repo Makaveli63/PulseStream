@@ -53,6 +53,8 @@ typedef struct {
 ChiakiErrorCode pb_video_start(const PBVideoParams *params);
 void pb_video_stop(void);
 /** ChiakiVideoSampleCallback */
+// Ask the console for a full (IDR) frame after the decoder lost its references.
+void pb_request_idr(void);
 bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);
 /** frames successfully presented since start */
 uint64_t pb_video_frames_presented(void);
