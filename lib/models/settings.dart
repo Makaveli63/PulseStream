@@ -58,6 +58,7 @@ class AppSettings {
     s.orientation = j['orientation'] as int? ?? 0;
     s.superRes = j['super_res'] as int? ?? 0;
     s.frameGen = j['frame_gen'] as bool? ?? false;
+    s.deband = j['deband'] as bool? ?? true;
     s.hdr = j['hdr'] as bool? ?? false;
     s.mobileProfile = j['mobile_profile'] as bool? ?? true;
     s.mobileResolution = Resolution.values.firstWhere(
@@ -157,6 +158,9 @@ class AppSettings {
 
   /// Windows: in-between frames on 120 Hz+ screens (60 -> 120 fps).
   bool frameGen = false;
+
+  /// Anti-banding + dithering (smooth gradients: skies, shadows, fades).
+  bool deband = true;
 
   /// Live blur + animated background on phones/tablets (heavy on the GPU).
   bool fullEffects = false;
@@ -264,6 +268,7 @@ class AppSettings {
     'resolution': resolution.name,
     'fps': fps,
     'frame_gen': frameGen,
+    'deband': deband,
     'bitrate': bitrateKbps,
     'codec': codec.name,
     'codec_v2': true,

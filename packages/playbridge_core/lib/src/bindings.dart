@@ -165,6 +165,7 @@ class PBBindings {
           'pb_video_d3d11_set_fsr');
       videoSetFramegen = _lib.lookupFunction<Void Function(Int32, Float), void Function(int, double)>(
           'pb_video_d3d11_set_framegen');
+      videoSetDeband = _lib.lookupFunction<Void Function(Int32), void Function(int)>('pb_video_d3d11_set_deband');
     }
     inputNavState = _lib.lookupFunction<Uint32 Function(), int Function()>('pb_input_nav_state');
     inputSetAim = _lib.lookupFunction<Void Function(Int32, Float), void Function(int, double)>('pb_input_set_aim');
@@ -218,6 +219,7 @@ class PBBindings {
   late final int Function() inputNavState;
   void Function(int, int, double)? videoSetFsr;
   void Function(int, double)? videoSetFramegen;
+  void Function(int)? videoSetDeband;
   late final int Function(int, int, int, int) inputTouch;
   late final void Function(double, double, double, double, double, double) inputMotion;
   late final void Function(int) inputSetRumbleEnabled;

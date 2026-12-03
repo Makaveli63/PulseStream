@@ -160,6 +160,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 (v) => AppSettings.superResLabels[v],
                 (v) => _update(() => s.superRes = v),
               ),
+            GlassRow(
+              icon: Icons.gradient_rounded,
+              iconColor: const Color(0xFF64D2FF),
+              title: 'Anti-banding',
+              subtitle: 'Dégradés lisses (ciel, ombres, fondus) : supprime les marches de la compression et ajoute '
+                  'un tramage invisible.',
+              trailing: GlassSwitch(value: s.deband, onChanged: (v) => _update(() => s.deband = v)),
+            ),
             if (Platform.isWindows || Platform.isIOS)
               GlassRow(
                 icon: Icons.animation_rounded,

@@ -154,13 +154,15 @@ class _StreamScreenState extends State<StreamScreen> {
       );
     }
     final program = _srProgram;
-    if (_superRes > 0 && program != null) {
+    final deband = state.settings.deband;
+    if ((_superRes > 0 || deband) && program != null) {
       final src = _currentRes;
       final shader = program.fragmentShader()
         ..setFloat(2, AppSettings.superResStrength[_superRes])
         // stream size: the shader rebuilds the picture from its own pixels
         ..setFloat(3, (src?.width ?? 0).toDouble())
-        ..setFloat(4, (src?.height ?? 0).toDouble());
+        ..setFloat(4, (src?.height ?? 0).toDouble())
+        ..setFloat(5, deband ? 1 : 0);
       v = ImageFiltered(imageFilter: ui.ImageFilter.shader(shader), child: v);
     }
     return v;
@@ -189,6 +191,7 @@ class _StreamScreenState extends State<StreamScreen> {
       await _applyOrientation();
     }
     if (Platform.isWindows) {
+      core.setDeband(state.settings.deband);
       // needs the GPU shader path (hardware decoding + GPU rendering)
       core.setFrameGeneration(state.settings.frameGen && _nativeFsr, streamFps: state.settings.fps);
     }

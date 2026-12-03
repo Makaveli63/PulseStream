@@ -472,6 +472,11 @@ class PulseStreamCore {
     }
   }
 
+  /// Windows GPU path: anti-banding + dithering (phones: in the Flutter shader).
+  void setDeband(bool on) {
+    if (_ready) _b.videoSetDeband?.call(on ? 1 : 0);
+  }
+
   bool setFsr(int width, int height, double sharpness) {
     final f = _ready ? _b.videoSetFsr : null;
     if (f == null) return false;

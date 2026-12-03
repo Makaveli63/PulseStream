@@ -17,6 +17,7 @@ precision highp float;
 uniform vec2 uSize;        // set by the engine: size of the input (screen px)
 uniform float uSharpness;  // 0..1
 uniform vec2 uSrc;         // stream resolution (e.g. 1920x1080), 0 = unknown
+uniform float uDeband;     // 1 = anti-banding + dithering
 uniform sampler2D uInput;  // set by the engine: the rendered video
 
 out vec4 fragColor;
@@ -29,6 +30,27 @@ vec3 tap(vec2 uv) {
 vec3 src(vec2 p) {
   p = clamp(p, vec2(0.0), uSrc - 1.0);
   return tap((p + 0.5) / uSrc);
+}
+
+// interleaved gradient noise: blue-noise-like, no texture needed
+float ign(vec2 p) {
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+// Anti-banding (like mpv / PXPlay): 4 points 10-20 px away at a random
+// angle; where all are within a few levels (a smooth gradient the encoder
+// turned into steps) their average is used. Then dithering, so the 8-bit
+// output shows no steps either.
+vec3 finish(vec3 col, vec2 uv, vec2 frag) {
+  if (uDeband < 0.5) return col;
+  float a = ign(frag) * 6.2831853;
+  float r = 10.0 + 10.0 * ign(frag.yx + 17.0);
+  vec2 d = vec2(cos(a), sin(a)) * r / uSize;
+  vec2 e = vec2(-d.y, d.x);
+  vec3 s1 = tap(uv + d), s2 = tap(uv - d), s3 = tap(uv + e), s4 = tap(uv - e);
+  vec3 m = max(max(abs(s1 - col), abs(s2 - col)), max(abs(s3 - col), abs(s4 - col)));
+  if (max(max(m.r, m.g), m.b) < 3.0 / 255.0) col = (s1 + s2 + s3 + s4) * 0.25;
+  return col + (ign(frag + 0.5) - 0.5) / 255.0;
 }
 
 float cr(float x) {
@@ -70,7 +92,7 @@ void main() {
     vec3 mean = (n00 + n10 + n01 + n11) * 0.25;
     vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
     col = clamp(col + (col - mean) * amp * (0.6 * k), mn, mx);
-    fragColor = vec4(col, 1.0);
+    fragColor = vec4(clamp(finish(col, uv, FlutterFragCoord().xy), 0.0, 1.0), 1.0);
     return;
   }
 
@@ -93,7 +115,7 @@ void main() {
   float peak = -1.0 / mix(8.0, 5.0, k);
   vec3 w = amp * peak;
   vec3 rcp = 1.0 / (1.0 + 4.0 * w);
-  vec3 col = ((a + bb + d + e) * w + c) * rcp;
+  vec3 col = k < 0.001 ? c : ((a + bb + d + e) * w + c) * rcp;
 
-  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  fragColor = vec4(clamp(finish(col, uv, FlutterFragCoord().xy), 0.0, 1.0), 1.0);
 }

@@ -54,12 +54,43 @@ V vs(uint id : SV_VertexID)
 	o.uv = t * scale.xy;
 	return o;
 }
+// opt.w: anti-banding on; opt.z: this pass writes the final picture
+// (then dithered). Interleaved gradient noise: blue-noise-like, no texture.
+float ign(float2 p) { return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715)))); }
+float3 finish(float3 c, float2 p)
+{
+	if(opt.w > 0.5 && opt.z > 0.5)
+		c += (ign(p) - 0.5) / 255.0; // dither: no steps when written in 8 bits
+	return saturate(c);
+}
 float4 ps(V i) : SV_Target
 {
-	float y = (texY.Sample(smp, float3(i.uv, 0)) - 0.0627451) * 1.1643836;
-	float2 c = (texC.Sample(smp, float3(i.uv, 0)) - 0.5019608) * 1.1383929;
+	float y = texY.Sample(smp, float3(i.uv, 0));
+	float2 c = texC.Sample(smp, float3(i.uv, 0));
+	if(opt.w > 0.5)
+	{
+		// deband (like mpv / PXPlay): 4 points 8-16 px away at a random angle;
+		// where they all are within a few levels (a smooth gradient the
+		// encoder turned into steps), use their average
+		float a = ign(i.pos.xy) * 6.2831853;
+		float r = 8.0 + 8.0 * ign(i.pos.yx + 17.0);
+		float2 d = float2(cos(a), sin(a)) * r * src.zw * scale.xy;
+		float2 e = float2(-d.y, d.x);
+		float y1 = texY.Sample(smp, float3(i.uv + d, 0)), y2 = texY.Sample(smp, float3(i.uv - d, 0));
+		float y3 = texY.Sample(smp, float3(i.uv + e, 0)), y4 = texY.Sample(smp, float3(i.uv - e, 0));
+		float dy = max(max(abs(y1 - y), abs(y2 - y)), max(abs(y3 - y), abs(y4 - y)));
+		if(dy < 3.0 / 255.0)
+			y = (y1 + y2 + y3 + y4) * 0.25;
+		float2 c1 = texC.Sample(smp, float3(i.uv + d, 0)), c2 = texC.Sample(smp, float3(i.uv - d, 0));
+		float2 c3 = texC.Sample(smp, float3(i.uv + e, 0)), c4 = texC.Sample(smp, float3(i.uv - e, 0));
+		float2 dc2 = max(max(abs(c1 - c), abs(c2 - c)), max(abs(c3 - c), abs(c4 - c)));
+		if(max(dc2.x, dc2.y) < 2.0 / 255.0)
+			c = (c1 + c2 + c3 + c4) * 0.25;
+	}
+	y = (y - 0.0627451) * 1.1643836;
+	c = (c - 0.5019608) * 1.1383929;
 	float3 rgb = float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x);
-	return float4(saturate(rgb), 1);
+	return float4(finish(rgb, i.pos.xy), 1);
 }
 
 // FSR-style upscale (like PXPlay's FSR 1): 4x4 Catmull-Rom, clamped to the
@@ -93,7 +124,7 @@ float4 ps_up(V i) : SV_Target
 			mx = max(mx, c);
 		}
 	}
-	return float4(clamp(acc / ws, mn, mx), 1);
+	return float4(finish(clamp(acc / ws, mn, mx), i.pos.xy), 1);
 }
 
 // ---- Frame generation (like Asobi's optical flow): motion between the last
@@ -192,7 +223,7 @@ float4 ps_rcas(V i) : SV_Target
 	float3 l = max(-hitMin, hitMax);
 	float lobe = max(-0.1875, min(max(l.r, max(l.g, l.b)), 0.0)) * opt.x;
 	float3 col = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
-	return float4(saturate(col), 1);
+	return float4(finish(col, i.pos.xy), 1);
 }
 )";
 
@@ -269,6 +300,7 @@ template <typename T> void release(T *&p)
 // FSR-style output (0 = off): drawn at the window's size, then sharpened.
 int g_fsr_w = 0, g_fsr_h = 0;
 float g_fsr_sharp = 0;
+bool g_deband = true; // anti-banding + dithering
 struct Target {
 	ID3D11Texture2D *tex = nullptr;
 	ID3D11RenderTargetView *rtv = nullptr;
@@ -706,7 +738,9 @@ bool draw_shader(ID3D11Texture2D *src, const D3D11_TEXTURE2D_DESC &sd, int index
 		return false;
 	auto pass = [&](ID3D11RenderTargetView *rtv, int tw, int th, ID3D11PixelShader *ps, ID3D11ShaderResourceView *const *views, UINT nviews,
 						float sx, float sy, int srcw, int srch) {
-		float cb[12] = { sx, sy, 0, 0, (float)srcw, (float)srch, 1.0f / (float)srcw, 1.0f / (float)srch, g_fsr_sharp, 0, 0, 0 };
+		const bool last = rtv == s.rtv;
+		float cb[12] = { sx, sy, 0, 0, (float)srcw, (float)srch, 1.0f / (float)srcw, 1.0f / (float)srch, g_fsr_sharp, 0,
+			last ? 1.0f : 0.0f, g_deband ? 1.0f : 0.0f };
 		g_ctx->UpdateSubresource(g_sh.cb, 0, nullptr, cb, 0, 0);
 		D3D11_VIEWPORT vp = { 0, 0, (float)tw, (float)th, 0, 1 };
 		g_ctx->OMSetRenderTargets(1, &rtv, nullptr);
@@ -836,6 +870,11 @@ int generate_mid(int cur_idx)
 } // namespace
 
 extern "C" {
+
+PB_API void pb_video_d3d11_set_deband(int32_t on)
+{
+	g_deband = on != 0;
+}
 
 PB_API void pb_video_d3d11_set_framegen(int32_t on, float stream_fps)
 {
