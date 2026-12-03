@@ -1116,10 +1116,17 @@ class _Connecting extends StatefulWidget {
 /// Loading screen in the spirit of Apple's: the game's artwork, its logo,
 /// a thin progress bar and one line of text.
 class _ConnectingState extends State<_Connecting> with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker(_tick)..start();
+  late final Ticker _ticker;
   final _started = DateTime.now();
   DateTime _stepAt = DateTime.now();
   double _shown = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // (a lazy field was never read before dispose: the bar never moved)
+    _ticker = createTicker(_tick)..start();
+  }
 
   @override
   void didUpdateWidget(covariant _Connecting old) {
