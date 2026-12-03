@@ -27,6 +27,7 @@ class PlaybridgeCorePlugin : public flutter::Plugin {
   void HandleMethodCall(const flutter::MethodCall<flutter::EncodableValue>& call,
                         std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
   const FlutterDesktopPixelBuffer* CopyPixelBuffer(size_t width, size_t height);
+  const FlutterDesktopGpuSurfaceDescriptor* ObtainSurface(size_t width, size_t height);
   void DisposeVideo();
   void SetFullscreen(bool fullscreen);
   flutter::EncodableValue SetDualScreen(bool on);
@@ -40,6 +41,7 @@ class PlaybridgeCorePlugin : public flutter::Plugin {
   std::mutex buffer_mutex_;
   std::vector<uint8_t> buffer_;
   FlutterDesktopPixelBuffer pixel_buffer_{};
+  FlutterDesktopGpuSurfaceDescriptor surface_{};
 
   bool fullscreen_ = false;
   LONG_PTR saved_style_ = 0;

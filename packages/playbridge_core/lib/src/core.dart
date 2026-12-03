@@ -577,8 +577,10 @@ class PulseStreamCore {
 
   // --------------------------------------------------------- platform helpers
 
-  Future<int> createVideoTexture(int width, int height) async =>
-      (await _channel.invokeMethod<int>('createVideoTexture', {'width': width, 'height': height}))!;
+  /// [gpu] (Windows): frames stay on the graphics card (D3D11 shared
+  /// textures) instead of being copied through the CPU.
+  Future<int> createVideoTexture(int width, int height, {bool gpu = true}) async =>
+      (await _channel.invokeMethod<int>('createVideoTexture', {'width': width, 'height': height, 'gpu': gpu}))!;
 
   Future<void> disposeVideoTexture() => _channel.invokeMethod('disposeVideoTexture');
   Future<void> setFullscreen(bool on) => _channel.invokeMethod('setFullscreen', on);

@@ -12,6 +12,10 @@
 #include <libavutil/imgutils.h>
 #include <libswscale/swscale.h>
 #include <libavutil/opt.h>
+#ifdef _WIN32
+#define COBJMACROS
+#include <libavutil/hwcontext_d3d11va.h>
+#endif
 
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +31,7 @@ typedef struct {
 	AVFrame *sw_frame;
 	AVPacket *pkt;
 	struct SwsContext *sws;
-	int sws_w, sws_h, sws_fmt;
+	int sws_w, sws_h, sws_fmt, sws_dst;
 	AVFrame *rgba_frame;
 
 	uint8_t *back;
@@ -143,6 +147,28 @@ static void try_init_hw(PBVideo *v, const AVCodec *codec)
 		}
 		if(fmt == AV_PIX_FMT_NONE)
 			continue;
+#ifdef _WIN32
+		// Decode on the device the GPU presenter renders with, so frames
+		// never leave the GPU.
+		if(types[t] == AV_HWDEVICE_TYPE_D3D11VA && pb_d3d11_device())
+		{
+			AVBufferRef *ref = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
+			if(ref)
+			{
+				AVD3D11VADeviceContext *hw = (AVD3D11VADeviceContext *)((AVHWDeviceContext *)ref->data)->hwctx;
+				hw->device = (ID3D11Device *)pb_d3d11_device();
+				ID3D11Device_AddRef(hw->device);
+				if(av_hwdevice_ctx_init(ref) >= 0)
+				{
+					v->hw_device = ref;
+					v->hw_fmt = fmt;
+					CHIAKI_LOGI(&pb_log, "Hardware decoding enabled (d3d11va, zero-copy to the screen)");
+					return;
+				}
+				av_buffer_unref(&ref);
+			}
+		}
+#endif
 		if(av_hwdevice_ctx_create(&v->hw_device, types[t], NULL, NULL, 0) < 0)
 		{
 			v->hw_device = NULL;
@@ -281,7 +307,13 @@ static void present_frame(PBVideo *v, AVFrame *src)
 		v->back = nb;
 		v->back_cap = needed;
 	}
-	if(!v->sws || v->sws_w != w || v->sws_h != h || v->sws_fmt != src->format)
+#ifdef _WIN32
+	const bool gpu = pb_d3d11_device() != NULL;
+#else
+	const bool gpu = false;
+#endif
+	const int dst_fmt = gpu ? AV_PIX_FMT_BGRA : AV_PIX_FMT_RGBA;
+	if(!v->sws || v->sws_w != w || v->sws_h != h || v->sws_fmt != src->format || v->sws_dst != dst_fmt)
 	{
 		// Colour conversion of a 1080p frame takes most of a core: split it
 		// over several threads (slice threading of sws_scale_frame).
@@ -295,7 +327,7 @@ static void present_frame(PBVideo *v, AVFrame *src)
 		av_opt_set_int(v->sws, "src_format", src->format, 0);
 		av_opt_set_int(v->sws, "dstw", w, 0);
 		av_opt_set_int(v->sws, "dsth", h, 0);
-		av_opt_set_int(v->sws, "dst_format", AV_PIX_FMT_RGBA, 0);
+		av_opt_set_int(v->sws, "dst_format", dst_fmt, 0);
 		av_opt_set_int(v->sws, "sws_flags", SWS_FAST_BILINEAR, 0);
 		av_opt_set_int(v->sws, "threads", 0, 0); // one per core
 		if(sws_init_context(v->sws, NULL, NULL) < 0)
@@ -307,12 +339,13 @@ static void present_frame(PBVideo *v, AVFrame *src)
 		v->sws_w = w;
 		v->sws_h = h;
 		v->sws_fmt = src->format;
+		v->sws_dst = dst_fmt;
 	}
 	if(!v->rgba_frame && !(v->rgba_frame = av_frame_alloc()))
 		return;
 	AVFrame *dst = v->rgba_frame;
 	av_frame_unref(dst);
-	dst->format = AV_PIX_FMT_RGBA;
+	dst->format = dst_fmt;
 	dst->width = w;
 	dst->height = h;
 	dst->data[0] = v->back;
@@ -321,6 +354,23 @@ static void present_frame(PBVideo *v, AVFrame *src)
 	dst->data[0] = NULL;
 	if(sr < 0)
 		return;
+#ifdef _WIN32
+	if(gpu)
+	{
+		if(pb_d3d11_present_bgra(v->back, w, h))
+		{
+			chiaki_mutex_lock(&v->frame_mutex);
+			v->front_w = w;
+			v->front_h = h;
+			v->presented++;
+			chiaki_mutex_unlock(&v->frame_mutex);
+			PBFrameListener l = g_listener;
+			if(l)
+				l(g_listener_user);
+		}
+		return;
+	}
+#endif
 
 	chiaki_mutex_lock(&v->frame_mutex);
 	uint8_t *tmp = v->front;
@@ -405,6 +455,22 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 			av_frame_unref(v->frame);
 			continue;
 		}
+#ifdef _WIN32
+		if(v->frame->format == AV_PIX_FMT_D3D11 && pb_d3d11_device()
+				&& pb_d3d11_present_texture(v->frame->data[0], (int)(intptr_t)v->frame->data[1], v->frame->width, v->frame->height))
+		{
+			chiaki_mutex_lock(&v->frame_mutex);
+			v->front_w = v->frame->width;
+			v->front_h = v->frame->height;
+			v->presented++;
+			chiaki_mutex_unlock(&v->frame_mutex);
+			av_frame_unref(v->frame);
+			PBFrameListener l = g_listener;
+			if(l)
+				l(g_listener_user);
+			continue;
+		}
+#endif
 		AVFrame *src = v->frame;
 		if(v->hw_device && v->frame->format == v->hw_fmt)
 		{

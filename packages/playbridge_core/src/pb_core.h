@@ -213,6 +213,15 @@ PB_API void pb_video_set_frame_listener(PBFrameListener listener, void *user);
 PB_API int32_t pb_video_acquire_frame(const uint8_t **rgba, int32_t *width, int32_t *height);
 PB_API void pb_video_release_frame(void);
 
+/** Windows: creates the D3D11 device on Flutter's adapter (IDXGIAdapter*,
+ *  may be NULL). When it returns 1, frames are presented as DXGI shared
+ *  BGRA textures: use pb_video_d3d11_acquire()/release() instead of the
+ *  RGBA buffer. */
+PB_API int32_t pb_video_d3d11_setup(void *adapter);
+/** Shared HANDLE of the latest frame (or NULL); pair with release. */
+PB_API void *pb_video_d3d11_acquire(int32_t *width, int32_t *height);
+PB_API void pb_video_d3d11_release(void);
+
 /** Apple platforms: latest decoded frame as a retained CVPixelBufferRef
  *  (or NULL), for Flutter's copyPixelBuffer. */
 PB_API void *pb_video_copy_pixel_buffer(void);

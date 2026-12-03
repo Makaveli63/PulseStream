@@ -256,7 +256,7 @@ class _StreamScreenState extends State<StreamScreen> {
       _currentRes = res;
       _onMobileData = onMobile;
       if (!mounted) return;
-      _textureId = await core.createVideoTexture(res.width, res.height);
+      _textureId = await core.createVideoTexture(res.width, res.height, gpu: s.gpuRender);
       if (!mounted) return;
       _sub?.cancel();
       _sub = core.sessionEvents.listen(_onEvent);

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
 // Windows side of the PulseStream plugin: exposes decoded video frames as a
+// D3D11 shared texture (GPU path) or
 // Flutter pixel-buffer texture and toggles borderless fullscreen.
 
 #include "playbridge_core_plugin.h"
+
+#include <dxgi.h>
 
 #include <flutter/standard_method_codec.h>
 
@@ -54,6 +57,23 @@ const FlutterDesktopPixelBuffer* PlaybridgeCorePlugin::CopyPixelBuffer(size_t, s
   pixel_buffer_.release_context = &buffer_mutex_;
   pixel_buffer_.release_callback = [](void* ctx) { static_cast<std::mutex*>(ctx)->unlock(); };
   return &pixel_buffer_;
+}
+
+const FlutterDesktopGpuSurfaceDescriptor* PlaybridgeCorePlugin::ObtainSurface(size_t, size_t) {
+  int32_t w = 0, h = 0;
+  void* handle = pb_video_d3d11_acquire(&w, &h);
+  if (!handle || w <= 0 || h <= 0) {
+    pb_video_d3d11_release();
+    return nullptr;
+  }
+  surface_.struct_size = sizeof(FlutterDesktopGpuSurfaceDescriptor);
+  surface_.handle = handle;
+  surface_.width = surface_.visible_width = static_cast<size_t>(w);
+  surface_.height = surface_.visible_height = static_cast<size_t>(h);
+  surface_.format = kFlutterDesktopPixelFormatBGRA8888;
+  surface_.release_context = nullptr;
+  surface_.release_callback = [](void*) { pb_video_d3d11_release(); };
+  return &surface_;
 }
 
 void PlaybridgeCorePlugin::DisposeVideo() {
@@ -151,8 +171,28 @@ void PlaybridgeCorePlugin::HandleMethodCall(const flutter::MethodCall<flutter::E
   const std::string& method = call.method_name();
   if (method == "createVideoTexture") {
     DisposeVideo();
-    texture_ = std::make_unique<flutter::TextureVariant>(flutter::PixelBufferTexture(
-        [this](size_t width, size_t height) { return CopyPixelBuffer(width, height); }));
+    // Like PXPlay's D3D11 renderer: decode, convert and display on the GPU.
+    // Falls back to the CPU pixel buffer when the device can't be created
+    // (or when "gpu" is false: compatibility mode in the settings).
+    bool gpu = true;
+    if (const auto* args = std::get_if<flutter::EncodableMap>(call.arguments())) {
+      auto it = args->find(flutter::EncodableValue("gpu"));
+      if (it != args->end()) {
+        if (const auto* b = std::get_if<bool>(&it->second)) gpu = *b;
+      }
+    }
+    IDXGIAdapter* adapter = nullptr;
+    if (gpu) registrar_->GetGraphicsAdapter(&adapter);
+    const bool use_gpu = gpu && pb_video_d3d11_setup(adapter) != 0;
+    if (adapter) adapter->Release();
+    if (use_gpu) {
+      texture_ = std::make_unique<flutter::TextureVariant>(flutter::GpuSurfaceTexture(
+          kFlutterDesktopGpuSurfaceTypeDxgiSharedHandle,
+          [this](size_t width, size_t height) { return ObtainSurface(width, height); }));
+    } else {
+      texture_ = std::make_unique<flutter::TextureVariant>(flutter::PixelBufferTexture(
+          [this](size_t width, size_t height) { return CopyPixelBuffer(width, height); }));
+    }
     texture_id_ = textures_->RegisterTexture(texture_.get());
     pb_video_set_frame_listener(&PlaybridgeCorePlugin::OnFrame, this);
     result->Success(flutter::EncodableValue(texture_id_));

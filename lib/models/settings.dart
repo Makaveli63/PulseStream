@@ -31,6 +31,7 @@ class AppSettings {
     s.bitrateKbps = j['bitrate'] as int? ?? 0;
     s.codec = VideoCodec.values.firstWhere((c) => c.name == j['codec'], orElse: () => VideoCodec.h264);
     s.hardwareDecode = j['hw_decode'] as bool? ?? true;
+    s.gpuRender = j['gpu_render'] as bool? ?? true;
     s.audioEnabled = j['audio'] as bool? ?? true;
     s.volume = (j['volume'] as num?)?.toDouble() ?? 1.0;
     s.audioBufferMs = j['audio_buffer'] as int? ?? 60;
@@ -99,6 +100,9 @@ class AppSettings {
   int bitrateKbps = 0;
   VideoCodec codec = VideoCodec.h264;
   bool hardwareDecode = true;
+
+  /// Windows: frames stay on the graphics card (D3D11), like PXPlay.
+  bool gpuRender = true;
   bool audioEnabled = true;
   double volume = 1.0;
   int audioBufferMs = 60;
@@ -235,6 +239,7 @@ class AppSettings {
     'bitrate': bitrateKbps,
     'codec': codec.name,
     'hw_decode': hardwareDecode,
+    'gpu_render': gpuRender,
     'audio': audioEnabled,
     'volume': volume,
     'audio_buffer': audioBufferMs,

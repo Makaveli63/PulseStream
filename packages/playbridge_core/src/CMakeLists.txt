@@ -178,6 +178,9 @@ else()
 	list(APPEND PB_SOURCES
 		"${PB_SRC_DIR}/pb_video_ffmpeg.c"
 		"${PB_SRC_DIR}/pb_gamepad_sdl.c")
+	if(WIN32)
+		list(APPEND PB_SOURCES "${PB_SRC_DIR}/pb_video_d3d11.cpp")
+	endif()
 endif()
 
 if(IOS)
@@ -256,7 +259,7 @@ if(MSVC)
 	target_compile_definitions(playbridge_core PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 if(WIN32)
-	target_link_libraries(playbridge_core PRIVATE winmm) # timeBeginPeriod
+	target_link_libraries(playbridge_core PRIVATE winmm d3d11 dxgi) # timeBeginPeriod, GPU presenter
 endif()
 
 install(TARGETS playbridge_core

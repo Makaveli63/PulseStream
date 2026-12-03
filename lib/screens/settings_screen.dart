@@ -226,6 +226,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: 'D3D11VA / VAAPI sur PC · toujours actif sur Android',
               trailing: GlassSwitch(value: s.hardwareDecode, onChanged: (v) => _update(() => s.hardwareDecode = v)),
             ),
+            if (Platform.isWindows)
+              GlassRow(
+                icon: Icons.developer_board_rounded,
+                iconColor: G.accent,
+                title: 'Rendu par la carte graphique',
+                subtitle: s.gpuRender
+                    ? 'D3D11 : l\'image ne passe pas par le processeur · désactivez si l\'écran reste noir'
+                    : 'Mode compatibilité : copie par le processeur, plus lent',
+                trailing: GlassSwitch(value: s.gpuRender, onChanged: (v) => _update(() => s.gpuRender = v)),
+              ),
             GlassRow(
               icon: Icons.aspect_ratio_rounded,
               iconColor: G.orange,

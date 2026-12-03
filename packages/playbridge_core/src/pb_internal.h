@@ -53,6 +53,12 @@ typedef struct {
 ChiakiErrorCode pb_video_start(const PBVideoParams *params);
 void pb_video_stop(void);
 /** ChiakiVideoSampleCallback */
+#ifdef _WIN32
+// Windows GPU presenter (pb_video_d3d11.cpp)
+void *pb_d3d11_device(void); // ID3D11Device* once pb_video_d3d11_setup succeeded
+bool pb_d3d11_present_texture(void *texture, int index, int w, int h);
+bool pb_d3d11_present_bgra(const uint8_t *bgra, int w, int h);
+#endif
 // Ask the console for a full (IDR) frame after the decoder lost its references.
 void pb_request_idr(void);
 bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);
