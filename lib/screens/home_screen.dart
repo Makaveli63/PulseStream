@@ -330,7 +330,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   List<RegisteredConsole> _allConsoles() {
     final list = [...state.consoles];
-    for (final d in state.unpairedPsnDevices.where((d) => d.remotePlayEnabled)) {
+    // Like the iPhone: a single console on the home screen. With no paired
+    // console, show the account console last played (else the first one,
+    // the account's main console); the others stay in Consoles.
+    final psn = state.unpairedPsnDevices.where((d) => d.remotePlayEnabled).toList();
+    final last = state.settings.lastConsoleMac;
+    final pick = psn.where((d) => 'psn:${d.duidHex.toLowerCase()}' == last).firstOrNull ?? psn.firstOrNull;
+    final shown = list.isEmpty && pick != null ? [pick] : <PsnDevice>[];
+    for (final d in state.unpairedPsnDevices) {
+      _psnCards['psn:${d.duidHex.toLowerCase()}'] = d;
+    }
+    for (final d in shown) {
       final mac = 'psn:${d.duidHex.toLowerCase()}';
       _psnCards[mac] = d;
       list.add(RegisteredConsole(
