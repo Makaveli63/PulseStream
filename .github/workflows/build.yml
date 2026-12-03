@@ -217,6 +217,13 @@ jobs:
           # with the widget): sideloading tools re-sign with them
           for f in "$APP"/Frameworks/*; do codesign -f -s - "$f"; done
           if [ -d "$APP/PlugIns/PulseStreamWidget.appex" ]; then
+            # the extension must carry the app's version (install fails otherwise)
+            WX="$APP/PlugIns/PulseStreamWidget.appex/Info.plist"
+            for k in CFBundleVersion CFBundleShortVersionString; do
+              v=$(/usr/libexec/PlistBuddy -c "Print :$k" "$APP/Info.plist")
+              /usr/libexec/PlistBuddy -c "Set :$k $v" "$WX" || /usr/libexec/PlistBuddy -c "Add :$k string $v" "$WX"
+              echo "widget $k = $(/usr/libexec/PlistBuddy -c "Print :$k" "$WX")"
+            done
             codesign -f -s - --entitlements ios/PulseStreamWidget/PulseStreamWidget.entitlements "$APP/PlugIns/PulseStreamWidget.appex"
           fi
           codesign -f -s - --entitlements ios/Runner/Runner.entitlements "$APP"
