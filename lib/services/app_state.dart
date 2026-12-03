@@ -200,7 +200,31 @@ class AppState extends ChangeNotifier {
     try {
       final data = await rootBundle.load('assets/certs/cacert.pem');
       final file = File('${Directory.systemTemp.path}${Platform.pathSeparator}pulsestream_cacert.pem');
-      await file.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
+      final out = BytesBuilder(copy: false)..add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+      if (Platform.isAndroid) {
+        // Add the phone's own root certificates: the engine then trusts what
+        // Android trusts (some Sony servers use roots no longer in the bundle).
+        for (final dir in ['/apex/com.android.conscrypt/cacerts', '/system/etc/security/cacerts']) {
+          try {
+            final d = Directory(dir);
+            if (!d.existsSync()) continue;
+            for (final f in d.listSync().whereType<File>()) {
+              final String text;
+              try {
+                text = f.readAsStringSync();
+              } catch (_) {
+                continue;
+              }
+              final start = text.indexOf('-----BEGIN CERTIFICATE-----');
+              final end = text.indexOf('-----END CERTIFICATE-----');
+              if (start < 0 || end < start) continue;
+              out.add(utf8.encode('\n${text.substring(start, end + 25)}\n'));
+            }
+            break; // the APEX store replaces the system one when present
+          } catch (_) {}
+        }
+      }
+      await file.writeAsBytes(out.takeBytes(), flush: true);
       core.setCaFile(file.path);
     } catch (e) {
       debugPrint('CA bundle: $e');
