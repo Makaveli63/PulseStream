@@ -19,19 +19,19 @@ for var, (name, suf) in V.items():
     for d, k in DPI.items():
         rounded.resize((round(48 * k),) * 2, Image.LANCZOS).save(f'{RES}mipmap-{d}/ic_launcher{suf}.png')
         adaptive.resize((round(108 * k),) * 2, Image.LANCZOS).save(f'{RES}mipmap-{d}/ic_launcher{suf}_background.png')
-    small = rounded.resize((256, 256), Image.LANCZOS)
+    small = rounded.resize((512, 512), Image.LANCZOS)
     small.save(f'{A}app_icon_{var}.png')
-    rounded.save(f'{A}app_icon_{var}.ico', sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    rounded.resize((256, 256), Image.LANCZOS).save(f'{A}app_icon_{var}.ico', sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     if var == 'light':
-        rounded.resize((512, 512), Image.LANCZOS).save(A + 'app_icon.png')
-        rounded.save('windows/runner/resources/app_icon.ico',
+        rounded.resize((1024, 1024), Image.LANCZOS).save(A + 'app_icon.png')
+        rounded.resize((256, 256), Image.LANCZOS).save('windows/runner/resources/app_icon.ico',
                      sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
         for f in glob.glob('ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png'):
             sz = Image.open(f).size
             square.resize(sz, Image.LANCZOS).save(f)
     else:
         cat = 'AppIconDark' if var == 'dark' else 'AppIconSunset'
-        square.save(f'ios/Runner/Assets.xcassets/{cat}.appiconset/icon-1024.png')
+        square.resize((1024, 1024), Image.LANCZOS).save(f'ios/Runner/Assets.xcassets/{cat}.appiconset/icon-1024.png')
 for f in glob.glob(A + 'icon*.png'):
     os.remove(f)
 print('ok')
