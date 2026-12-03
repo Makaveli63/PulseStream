@@ -315,6 +315,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               : 'Clavier : ZQSD stick gauche · flèches croix directionnelle · Entrée Croix · Retour arrière Rond · R Carré · F Triangle · '
                     'A L1 · E R1 · 1 L2 · 3 R2 · IJKL stick droit · Tab OPTIONS · Origine PS · Échap menu · F11 plein écran.',
           children: [
+            if (state.isMobile)
+              _segmentRow<int>(
+                'Orientation en jeu',
+                s.orientation,
+                const [0, 1, 2],
+                (v) => AppSettings.orientationLabels[v],
+                (v) => _update(() => s.orientation = v),
+                subtitle: 'Vertical : l\'image en haut, pratique avec une manette sous l\'écran. '
+                    'Auto : paysage, et vertical aussi possible dès qu\'une manette est connectée.',
+              ),
             _segmentRow<bool?>(
               'Manette tactile',
               s.touchControls,

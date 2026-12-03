@@ -54,6 +54,7 @@ class AppSettings {
     s.verboseLogs = j['verbose_logs'] as bool? ?? false;
     s.autoWake = j['auto_wake'] as bool? ?? true;
     s.stretch = j['stretch'] as bool? ?? false;
+    s.orientation = j['orientation'] as int? ?? 0;
     s.superRes = j['super_res'] as int? ?? 0;
     s.hdr = j['hdr'] as bool? ?? false;
     s.mobileProfile = j['mobile_profile'] as bool? ?? true;
@@ -139,6 +140,12 @@ class AppSettings {
   bool verboseLogs = false;
   bool autoWake = true;
   bool stretch = false;
+
+  /// Phone orientation in game: 0 auto (landscape; also upright when a
+  /// controller is connected, e.g. a pad clipped under the screen),
+  /// 1 landscape, 2 upright (portrait).
+  int orientation = 0;
+  static const orientationLabels = ['Auto', 'Paysage', 'Vertical'];
 
   /// Super résolution (adaptive sharpening shader): 0 off, 1 light, 2 balanced, 3 max.
   int superRes = 0;
@@ -270,6 +277,7 @@ class AppSettings {
     'verbose_logs': verboseLogs,
     'auto_wake': autoWake,
     'stretch': stretch,
+    'orientation': orientation,
     'super_res': superRes,
     'hdr': hdr,
     'mobile_profile': mobileProfile,

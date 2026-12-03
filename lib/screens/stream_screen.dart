@@ -97,6 +97,7 @@ class _StreamScreenState extends State<StreamScreen> {
       if (state.settings.touchControls == null && state.isMobile) {
         setState(() => _showTouch = state.gamepads.isEmpty);
       }
+      _applyOrientation();
     });
     _enterStreamMode();
     _start();
@@ -160,10 +161,23 @@ class _StreamScreenState extends State<StreamScreen> {
     return v;
   }
 
+  Future<void> _applyOrientation() async {
+    if (!state.isMobile) return;
+    const land = [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight];
+    final o = state.settings.orientation;
+    if (o == 2) {
+      await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+    } else if (o == 0 && state.gamepads.isNotEmpty) {
+      await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp, ...land]);
+    } else {
+      await SystemChrome.setPreferredOrientations(land);
+    }
+  }
+
   Future<void> _enterStreamMode() async {
     if (state.isMobile) {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      await SystemChrome.setPreferredOrientations([DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+      await _applyOrientation();
     }
     await core.setKeepScreenOn(true);
     GamepadNav.paused = true;

@@ -418,6 +418,16 @@ class _LensStageState extends State<LensStage> {
     );
     return widget.stretch && !widget.editing
         ? SizedBox.expand(child: pic)
+        : MediaQuery.orientationOf(context) == Orientation.portrait
+        // upright phone: picture at the top (below the notch), the hands and
+        // the controller underneath
+        ? Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: EdgeInsets.only(top: MediaQuery.viewPaddingOf(context).top + 12),
+              child: AspectRatio(aspectRatio: 16 / 9, child: pic),
+            ),
+          )
         : Center(
             child: AspectRatio(aspectRatio: 16 / 9, child: pic),
           );
