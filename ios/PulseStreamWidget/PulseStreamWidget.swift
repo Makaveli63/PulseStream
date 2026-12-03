@@ -9,7 +9,25 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
-private let appGroup = "group.com.pulsestream.app"
+// Same group as the app; sideloading tools rename it, so read the real one
+// from the provisioning profile embedded in the extension (or derive it from
+// the renamed bundle id: com.pulsestream.app.TEAMID.widget).
+private let appGroup: String = {
+  if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+    let data = try? Data(contentsOf: url),
+    let text = String(data: data, encoding: .isoLatin1),
+    let start = text.range(of: "<?xml"), let end = text.range(of: "</plist>"),
+    let xml = String(text[start.lowerBound..<end.upperBound]).data(using: .isoLatin1),
+    let plist = try? PropertyListSerialization.propertyList(from: xml, format: nil) as? [String: Any],
+    let ent = plist["Entitlements"] as? [String: Any],
+    let groups = ent["com.apple.security.application-groups"] as? [String], !groups.isEmpty
+  {
+    return groups.first(where: { $0.contains("pulsestream") }) ?? groups[0]
+  }
+  var bid = Bundle.main.bundleIdentifier ?? "com.pulsestream.app.widget"
+  if bid.hasSuffix(".widget") { bid.removeLast(".widget".count) }
+  return bid.hasPrefix("com.pulsestream.app") ? "group." + bid : "group.com.pulsestream.app"
+}()
 
 struct PlayEntry: TimelineEntry {
   let date: Date

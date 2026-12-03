@@ -237,7 +237,9 @@ class AppState extends ChangeNotifier {
     if (sig == _widgetSig) return;
     _widgetSig = sig;
     try {
-      await HomeWidget.setAppGroupId('group.com.pulsestream.app');
+      final group = await core.appGroupId() ?? 'group.com.pulsestream.app';
+      debugPrint('widget: app group $group');
+      await HomeWidget.setAppGroupId(group);
       for (final e in data.entries) {
         await HomeWidget.saveWidgetData<String>(e.key, e.value);
       }

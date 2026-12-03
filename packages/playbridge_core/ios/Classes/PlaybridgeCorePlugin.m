@@ -94,6 +94,34 @@ static void PBOnFrame(void *user) {
 
 @implementation PlaybridgeCorePlugin
 
+// App group shared with the home-screen widget. Sideloading tools rename it
+// (e.g. group.com.pulsestream.app.TEAMID): read the real one from the
+// provisioning profile embedded by the signer, else derive it from the
+// (also renamed) bundle id.
++ (NSString *)appGroupId {
+  NSString *path = [[NSBundle mainBundle] pathForResource:@"embedded" ofType:@"mobileprovision"];
+  NSData *data = path ? [NSData dataWithContentsOfFile:path] : nil;
+  if (data) {
+    NSString *text = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding];
+    NSRange start = [text rangeOfString:@"<?xml"];
+    NSRange end = [text rangeOfString:@"</plist>"];
+    if (start.location != NSNotFound && end.location != NSNotFound && end.location > start.location) {
+      NSString *xml = [text substringWithRange:NSMakeRange(start.location, NSMaxRange(end) - start.location)];
+      NSDictionary *plist = [NSPropertyListSerialization propertyListWithData:[xml dataUsingEncoding:NSISOLatin1StringEncoding]
+                                                                      options:0 format:nil error:nil];
+      NSArray *groups = plist[@"Entitlements"][@"com.apple.security.application-groups"];
+      for (id g in groups) {
+        if ([g isKindOfClass:[NSString class]] && [g containsString:@"pulsestream"]) return g;
+      }
+      if ([groups.firstObject isKindOfClass:[NSString class]]) return groups.firstObject;
+    }
+  }
+  NSString *bid = [NSBundle mainBundle].bundleIdentifier ?: @"com.pulsestream.app";
+  NSString *base = @"com.pulsestream.app";
+  if ([bid hasPrefix:base]) return [@"group." stringByAppendingString:bid];
+  return @"group.com.pulsestream.app";
+}
+
 + (void)registerWithRegistrar:(NSObject<FlutterPluginRegistrar> *)registrar {
   FlutterMethodChannel *channel = [FlutterMethodChannel methodChannelWithName:@"playbridge_core"
                                                               binaryMessenger:[registrar messenger]];
@@ -154,6 +182,8 @@ static void PBOnFrame(void *user) {
                  right:[args[@"type_right"] intValue]
                   data:r.data];
     result(nil);
+  } else if ([m isEqualToString:@"appGroupId"]) {
+    result([PlaybridgeCorePlugin appGroupId]);
   } else if ([m isEqualToString:@"networkInfo"]) {
     result([self networkInfo]);
   } else if ([m isEqualToString:@"setGyroSensor"]) {

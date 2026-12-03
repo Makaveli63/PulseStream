@@ -472,6 +472,17 @@ class PulseStreamCore {
     }
   }
 
+  /// iOS: app group shared with the home-screen widget (renamed by the
+  /// sideloading tool, so asked to the native side).
+  Future<String?> appGroupId() async {
+    if (!Platform.isIOS) return null;
+    try {
+      return await _channel.invokeMethod<String>('appGroupId');
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Vibrate the phone itself when no controller is connected (touch controls).
   bool phoneHaptics = true;
 

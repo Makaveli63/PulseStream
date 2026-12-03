@@ -37,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     _setupShortcuts();
     _setupLinks();
+    state.updateHomeWidget();
   }
 
   // pulsestream://play (iPhone widget): start the last console
