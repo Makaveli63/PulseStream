@@ -255,7 +255,7 @@ class AppState extends ChangeNotifier {
     final mac = settings.lastConsoleMac;
     final c = consoles.where((e) => e.mac == mac).firstOrNull ?? consoles.firstOrNull;
     final own = c?.lastGame;
-    final g = own?.bestImage != null ? own : (accountLastGame ?? own ?? heroGame);
+    final g = own?.bestImage != null ? own : (accountLastGame ?? own ?? heroGame ?? recentGames.firstOrNull);
     final minutes = playMinutesFor(g);
     final hours = minutes == null || minutes <= 0
         ? ''

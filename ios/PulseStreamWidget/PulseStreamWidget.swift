@@ -5,6 +5,7 @@
 // pulsestream://play, which starts Remote Play on the last console).
 // The app shares the data through the app group (home_widget).
 
+import ImageIO
 import Security
 import SwiftUI
 import UIKit
@@ -100,12 +101,18 @@ struct PlayEntry: TimelineEntry {
 
 private func loadImage(_ url: String?, maxWidth: CGFloat) async -> UIImage? {
   guard let s = url, !s.isEmpty, let u = URL(string: s) else { return nil }
-  guard let (data, _) = try? await URLSession.shared.data(from: u), let img = UIImage(data: data) else { return nil }
-  // widgets have a small memory budget: keep the picture small
-  let scale = min(1, maxWidth / max(img.size.width, 1))
-  if scale >= 1 { return img }
-  let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
-  return UIGraphicsImageRenderer(size: size).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+  guard let (data, _) = try? await URLSession.shared.data(from: u) else { return nil }
+  // Widgets have a ~30 MB memory budget: a 4K key art decoded in full would
+  // get the extension killed. Decode straight to a small thumbnail.
+  guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+  let opts: [CFString: Any] = [
+    kCGImageSourceCreateThumbnailFromImageAlways: true,
+    kCGImageSourceCreateThumbnailWithTransform: true,
+    kCGImageSourceShouldCacheImmediately: true,
+    kCGImageSourceThumbnailMaxPixelSize: maxWidth,
+  ]
+  guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+  return UIImage(cgImage: cg)
 }
 
 struct PlayProvider: TimelineProvider {
