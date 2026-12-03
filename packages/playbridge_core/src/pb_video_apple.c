@@ -34,6 +34,10 @@ typedef struct {
 	ChiakiMutex mutex; // protects latest / width / height
 	bool mutex_init;
 	CVPixelBufferRef latest;
+	// frames waiting to be shown, one per screen refresh (pb_video_advance)
+	CVPixelBufferRef queue[3];
+	int qn;
+	int backlog;
 	int32_t width, height;
 	volatile uint64_t presented;
 } PBAppleVideo;
@@ -42,6 +46,7 @@ static PBAppleVideo g;
 static int g_cb_errors = 0, g_decode_errors = 0; // logged at most 10 times per session
 static PBFrameListener g_listener = NULL;
 static void *g_listener_user = NULL;
+static volatile bool g_paced = false; // the plugin calls pb_video_advance on each refresh
 
 static void ensure_mutex(void)
 {
@@ -68,6 +73,48 @@ PB_API void *pb_video_copy_pixel_buffer(void)
 		CVPixelBufferRetain(pb);
 	chiaki_mutex_unlock(&g.mutex);
 	return pb;
+}
+
+/**
+ * Called on every display refresh (CADisplayLink): shows the next waiting
+ * frame. Network bursts thus come out evenly spaced instead of being dropped
+ * (stutter). Returns 1 if a new frame is now current.
+ */
+PB_API int32_t pb_video_advance(void)
+{
+	ensure_mutex();
+	g_paced = true;
+	CVPixelBufferRef old = NULL;
+	int32_t shown = 0;
+	chiaki_mutex_lock(&g.mutex);
+	if(g.qn > 0)
+	{
+		int take = 0;
+		if(g.qn > 1)
+		{
+			if(++g.backlog > 60) // a frame late for a whole second: catch up
+			{
+				take = 1;
+				g.backlog = 0;
+			}
+		}
+		else
+			g.backlog = 0;
+		for(int i = 0; i < take; i++)
+			CVPixelBufferRelease(g.queue[i]);
+		old = g.latest;
+		g.latest = g.queue[take];
+		for(int i = take + 1; i < g.qn; i++)
+			g.queue[i - take - 1] = g.queue[i];
+		g.qn -= take + 1;
+		g.width = (int32_t)CVPixelBufferGetWidth(g.latest);
+		g.height = (int32_t)CVPixelBufferGetHeight(g.latest);
+		shown = 1;
+	}
+	chiaki_mutex_unlock(&g.mutex);
+	if(old)
+		CVPixelBufferRelease(old);
+	return shown;
 }
 
 /* Desktop RGBA API, unused on Apple platforms. */
@@ -98,11 +145,26 @@ static void output_callback(void *ref, void *frame_ref, OSStatus status, VTDecod
 		CHIAKI_LOGI(&pb_log, "VideoToolbox: first frame %dx%d", (int)CVPixelBufferGetWidth(image),
 				(int)CVPixelBufferGetHeight(image));
 	CVPixelBufferRetain(image);
+	CVPixelBufferRef old = NULL;
 	chiaki_mutex_lock(&g.mutex);
-	CVPixelBufferRef old = g.latest;
-	g.latest = image;
-	g.width = (int32_t)CVPixelBufferGetWidth(image);
-	g.height = (int32_t)CVPixelBufferGetHeight(image);
+	if(g_paced)
+	{
+		if(g.qn >= 3) // never more than 3 frames behind
+		{
+			old = g.queue[0];
+			for(int i = 1; i < g.qn; i++)
+				g.queue[i - 1] = g.queue[i];
+			g.qn--;
+		}
+		g.queue[g.qn++] = image;
+	}
+	else
+	{
+		old = g.latest;
+		g.latest = image;
+		g.width = (int32_t)CVPixelBufferGetWidth(image);
+		g.height = (int32_t)CVPixelBufferGetHeight(image);
+	}
 	chiaki_mutex_unlock(&g.mutex);
 	if(old)
 		CVPixelBufferRelease(old);
@@ -110,7 +172,7 @@ static void output_callback(void *ref, void *frame_ref, OSStatus status, VTDecod
 	if(g.presented % 600 == 0)
 		CHIAKI_LOGI(&pb_log, "VideoToolbox: %llu frames decoded", (unsigned long long)g.presented);
 	PBFrameListener l = g_listener;
-	if(l)
+	if(l && !g_paced)
 		l(g_listener_user);
 }
 
@@ -245,6 +307,10 @@ void pb_video_stop(void)
 		CVPixelBufferRelease(g.latest);
 		g.latest = NULL;
 	}
+	for(int i = 0; i < g.qn; i++)
+		CVPixelBufferRelease(g.queue[i]);
+	g.qn = 0;
+	g.backlog = 0;
 	g.width = g.height = 0;
 	chiaki_mutex_unlock(&g.mutex);
 }

@@ -229,6 +229,8 @@ PB_API void pb_video_d3d11_release(void);
 /** Apple platforms: latest decoded frame as a retained CVPixelBufferRef
  *  (or NULL), for Flutter's copyPixelBuffer. */
 PB_API void *pb_video_copy_pixel_buffer(void);
+/** Apple: on each display refresh, show the next waiting frame (1 if one). */
+PB_API int32_t pb_video_advance(void);
 
 #ifdef __cplusplus
 }

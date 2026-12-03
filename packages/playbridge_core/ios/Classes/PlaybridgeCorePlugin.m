@@ -14,6 +14,7 @@
 #import <CoreMotion/CoreMotion.h>
 #import <Photos/Photos.h>
 #import <CoreVideo/CoreVideo.h>
+#import <QuartzCore/QuartzCore.h>
 #import <GameController/GameController.h>
 #import <SystemConfiguration/SystemConfiguration.h>
 #import <UIKit/UIKit.h>
@@ -45,6 +46,7 @@
     if (fn) fn args; \
   }
 PB_SYM(void *, pb_video_copy_pixel_buffer, (void), ())
+PB_SYM(int32_t, pb_video_advance, (void), ())
 PB_SYM_VOID(pb_video_set_frame_listener, (PBFrameListener l, void *u), (l, u))
 PB_SYM_VOID(pb_input_set_state,
             (int32_t s, uint32_t b, uint8_t l2, uint8_t r2, int16_t lx, int16_t ly, int16_t rx, int16_t ry),
@@ -78,6 +80,7 @@ enum {
 @property(nonatomic, weak) NSObject<FlutterTextureRegistry> *textures;
 @property(nonatomic, strong) PBVideoTexture *texture;
 @property(nonatomic) int64_t textureId;
+@property(nonatomic, strong) CADisplayLink *pacer;
 @property(nonatomic) BOOL capture;
 @property(nonatomic) BOOL swapConfirm;
 @property(nonatomic, strong) CMMotionManager *motion;
@@ -288,7 +291,26 @@ static void PBWidgetServe(void) {
   [instance startControllerWatch];
 }
 
+// Frame pacing: one decoded frame per screen refresh (like a console on a TV).
+- (void)pacerTick:(CADisplayLink *)link {
+  if (self.textureId >= 0 && pbx_pb_video_advance()) [self.textures textureFrameAvailable:self.textureId];
+}
+
+- (void)startPacer {
+  [self.pacer invalidate];
+  self.pacer = [CADisplayLink displayLinkWithTarget:self selector:@selector(pacerTick:)];
+  if (@available(iOS 15.0, *)) {
+    // the stream is 60 fps: ProMotion screens tick at 60 too (even spacing)
+    self.pacer.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60);
+  } else {
+    self.pacer.preferredFramesPerSecond = 60;
+  }
+  [self.pacer addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+}
+
 - (void)disposeVideo {
+  [self.pacer invalidate];
+  self.pacer = nil;
   pbx_pb_video_set_frame_listener(NULL, NULL);
   if (self.textureId >= 0) [self.textures unregisterTexture:self.textureId];
   self.textureId = -1;
@@ -302,6 +324,7 @@ static void PBWidgetServe(void) {
     self.texture = [[PBVideoTexture alloc] init];
     self.textureId = [self.textures registerTexture:self.texture];
     pbx_pb_video_set_frame_listener(PBOnFrame, (__bridge void *)self);
+    [self startPacer];
     result(@(self.textureId));
   } else if ([m isEqualToString:@"disposeVideoTexture"]) {
     [self disposeVideo];
