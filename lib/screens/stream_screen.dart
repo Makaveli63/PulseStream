@@ -63,6 +63,16 @@ class _StreamScreenState extends State<StreamScreen> {
   StreamStats _stats = const StreamStats();
   bool _showStats = false;
   bool _showTouch = false;
+  bool _menuShown = false;
+  Timer? _menuTimer;
+
+  void _revealMenu() {
+    _menuTimer?.cancel();
+    _menuTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _menuShown = false);
+    });
+    if (!_menuShown) setState(() => _menuShown = true);
+  }
   bool _fullscreen = false;
   bool _sessionRunning = false;
   bool _pinDialogOpen = false;
@@ -143,6 +153,7 @@ class _StreamScreenState extends State<StreamScreen> {
     _padSub?.cancel();
     _sub?.cancel();
     _statsTimer?.cancel();
+    _menuTimer?.cancel();
     if (_dataBytes > 0) {
       state.addDataUsage(_dataBytes, mobile: _onMobileData);
       state.lastSessionData = _dataBytes;
@@ -941,14 +952,32 @@ class _StreamScreenState extends State<StreamScreen> {
       ),
     // the on-screen controller has its own menu button
     if (_phase != _Phase.ended && !(_phase == _Phase.streaming && (_showTouch || _editingTouch) && !_touchHidden))
+      // in game the button hides: a tap (or the mouse) at the top brings it back
       Positioned(
-        top: 6,
+        top: 0,
         left: 0,
         right: 0,
-        child: Center(
-          child: Opacity(
-            opacity: _phase == _Phase.streaming ? 0.75 : 1,
-            child: GlassIconButton(icon: Icons.more_horiz_rounded, size: 40, tooltip: 'Menu (Échap)', onTap: _openMenu),
+        height: _phase == _Phase.streaming ? 64 : 56,
+        child: MouseRegion(
+          onEnter: (_) => _revealMenu(),
+          onHover: (_) => _revealMenu(),
+          child: GestureDetector(
+            behavior: _phase == _Phase.streaming ? HitTestBehavior.opaque : HitTestBehavior.deferToChild,
+            onTap: _revealMenu,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: IgnorePointer(
+                  ignoring: _phase == _Phase.streaming && !_menuShown,
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 220),
+                    opacity: _phase != _Phase.streaming ? 1 : (_menuShown ? 0.9 : 0),
+                    child: GlassIconButton(icon: Icons.more_horiz_rounded, size: 40, tooltip: 'Menu (Échap)', onTap: _openMenu),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
