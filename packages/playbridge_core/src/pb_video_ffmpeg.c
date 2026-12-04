@@ -540,7 +540,7 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 		char errbuf[128];
 		av_strerror(r, errbuf, sizeof(errbuf));
 		CHIAKI_LOGW(&pb_log, "avcodec_send_packet: %s", errbuf);
-		if(r != AVERROR_EOF)
+		if(r != AVERROR_EOF && pb_idr_available())
 		{
 			v->wait_key = true;
 			pb_request_idr();
@@ -663,7 +663,7 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 		CHIAKI_LOGW(&pb_log, "Video decoder overrun, dropping %d queued frames", v->q_count);
 		queue_clear(v);
 		v->n_overrun++;
-		v->wait_key = true;
+		v->wait_key = pb_idr_available();
 		pb_request_idr();
 	}
 	v->n_in++;

@@ -85,6 +85,32 @@ class _CloudViewState extends State<CloudView> {
   CloudFilter _filter = CloudFilter.all;
   final _search = TextEditingController();
 
+  // The page scrolls as a whole (the grid is shrink-wrapped), so every card
+  // would be built at once: ~1600 covers made each tap lag. Cards are added
+  // by pages while the page scrolls down instead.
+  static const _page = 36;
+  int _limit = _page;
+  int _total = 0;
+  ScrollPosition? _pos;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final p = Scrollable.maybeOf(context)?.position;
+    if (p != _pos) {
+      _pos?.removeListener(_onScroll);
+      _pos = p?..addListener(_onScroll);
+    }
+  }
+
+  void _onScroll() {
+    final p = _pos;
+    if (p == null || !p.hasContentDimensions || _limit >= _total) return;
+    if (p.extentAfter < 900) setState(() => _limit += _page);
+  }
+
+  void _resetLimit() => _limit = _page;
+
   @override
   void initState() {
     super.initState();
@@ -93,6 +119,7 @@ class _CloudViewState extends State<CloudView> {
 
   @override
   void dispose() {
+    _pos?.removeListener(_onScroll);
     _search.dispose();
     super.dispose();
   }
@@ -157,7 +184,9 @@ class _CloudViewState extends State<CloudView> {
           return _message(Icons.error_outline_rounded, 'Catalogue indisponible', cat.error!,
               action: 'Réessayer', onAction: () => cat.load(force: true));
         }
-        final list = cat.filtered(_filter, _search.text);
+        final all = cat.filtered(_filter, _search.text);
+        _total = all.length;
+        final list = all.length > _limit ? all.sublist(0, _limit) : all;
         final width = MediaQuery.sizeOf(context).width;
         final columns = width > 1180 ? 7 : (width > 900 ? 6 : (width > 600 ? 4 : 3));
         return Column(
@@ -197,7 +226,10 @@ class _CloudViewState extends State<CloudView> {
                       CloudFilter.ps3 => 'PS3',
                       CloudFilter.owned => 'Mes jeux',
                     },
-                    onChanged: (f) => setState(() => _filter = f),
+                    onChanged: (f) => setState(() {
+                      _filter = f;
+                      _resetLimit();
+                    }),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -213,17 +245,17 @@ class _CloudViewState extends State<CloudView> {
               controller: _search,
               label: 'Rechercher un jeu',
               icon: Icons.search_rounded,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(_resetLimit),
             ),
             const SizedBox(height: 14),
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
               child: Text(
-                '${list.length} jeu${list.length > 1 ? 'x' : ''}${cat.loading ? ' · actualisation…' : ''}',
+                '${all.length} jeu${all.length > 1 ? 'x' : ''}${cat.loading ? ' · actualisation…' : ''}',
                 style: G.caption,
               ),
             ),
-            if (list.isEmpty)
+            if (all.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 40),
                 child: Text('Aucun jeu', style: G.callout, textAlign: TextAlign.center),
@@ -241,6 +273,13 @@ class _CloudViewState extends State<CloudView> {
                 ),
                 itemCount: list.length,
                 itemBuilder: (context, i) => _CloudCard(game: list[i], onTap: () => widget.onPlay(list[i])),
+              ),
+            if (list.length < all.length)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Center(
+                  child: GlassButton(label: 'Afficher plus', onTap: () => setState(() => _limit += _page * 2)),
+                ),
               ),
           ],
         );

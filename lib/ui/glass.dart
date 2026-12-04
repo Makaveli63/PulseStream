@@ -863,6 +863,7 @@ class GlassPage extends StatelessWidget {
     required this.title,
     required this.children,
     this.actions = const [],
+    this.leading,
     this.showBack = true,
     this.maxWidth = 760,
     this.floating,
@@ -873,6 +874,8 @@ class GlassPage extends StatelessWidget {
   final String? subtitle;
   final List<Widget> children;
   final List<Widget> actions;
+  /// Widget on the left of the floating top bar (takes the free width).
+  final Widget? leading;
   final bool showBack;
   final double maxWidth;
   final Widget? floating;
@@ -935,7 +938,12 @@ class GlassPage extends StatelessWidget {
                     tooltip: 'Retour',
                     onTap: () => Navigator.of(context).maybePop(),
                   ),
-                const Spacer(),
+                if (leading != null) ...[
+                  if (canPop) const SizedBox(width: 10),
+                  Expanded(child: leading!),
+                  const SizedBox(width: 12),
+                ] else
+                  const Spacer(),
                 ...actions.expand((a) => [a, const SizedBox(width: 10)]).toList()..removeLastOrNull(),
               ],
             ),

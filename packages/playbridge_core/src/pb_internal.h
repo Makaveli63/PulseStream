@@ -68,6 +68,9 @@ void pb_d3d11_reset_pacing(void); // new stream: empty the frame queue
 #endif
 // Ask the console for a full (IDR) frame after the decoder lost its references.
 void pb_request_idr(void);
+/** False in PS Cloud: its servers take no key frame request, so the
+ *  decoder must not wait for one (it may never come). */
+bool pb_idr_available(void);
 bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user);
 /** frames successfully presented since start */
 uint64_t pb_video_frames_presented(void);

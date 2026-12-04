@@ -266,6 +266,7 @@ class _HomeScreenState extends State<HomeScreen> {
           title: '',
           showBack: false,
           maxWidth: 1240,
+          leading: const _DataBanner(),
           actions: [
             GlassIconButton(
               icon: Icons.receipt_long_rounded,
@@ -280,7 +281,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
           children: [
             const _UpdateBanner(),
-            const _DataBanner(),
             HomeModeTabs(
               value: state.settings.homeTab,
               onChanged: (t) {
@@ -608,35 +608,42 @@ class _DataBanner extends StatelessWidget {
     final total = u.mobile + u.other;
     final pct = limitGb > 0 ? (u.mobile / (limitGb * 1e9) * 100).round() : null;
     final warn = pct != null && pct >= 80;
-    return GlassPanel(
-      radius: 22,
-      shadow: false,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-      child: Row(
-        children: [
-          Icon(Icons.data_usage_rounded, color: warn ? G.orange : G.green, size: 24),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Données ce mois-ci · ${StatsOverlay.formatData(total)}',
-                  style: G.callout.copyWith(color: G.label, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${StatsOverlay.formatData(u.mobile)} en données mobiles'
-                  '${pct != null ? ' · $pct % de la limite ($limitGb Go)' : ''}'
-                  ' · ${StatsOverlay.formatData(u.other)} en wifi',
-                  style: G.caption.copyWith(color: warn ? G.orange : G.secondary, fontWeight: FontWeight.w400),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+    // Compact, on the same line as the Journal and Réglages buttons.
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: GlassPanel(
+        radius: 26,
+        shadow: false,
+        padding: const EdgeInsets.fromLTRB(12, 7, 16, 7),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.data_usage_rounded, color: warn ? G.orange : G.green, size: 22),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${StatsOverlay.formatData(total)} ce mois-ci',
+                    style: G.callout.copyWith(color: G.label, fontWeight: FontWeight.w600, fontSize: 14.5),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    pct != null
+                        ? '$pct % de $limitGb Go · ${StatsOverlay.formatData(u.mobile)} mobile'
+                        : '${StatsOverlay.formatData(u.mobile)} mobile · ${StatsOverlay.formatData(u.other)} wifi',
+                    style: G.caption.copyWith(color: warn ? G.orange : G.secondary, fontSize: 12, fontWeight: FontWeight.w400),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

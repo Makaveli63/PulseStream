@@ -1390,8 +1390,20 @@ struct json_object *cc_assemble_unified_catalog(ChiakiLog *log, const CCAssemble
 			struct json_object *g = json_object_array_get_idx(games, i);
 			if(!cc_json_bool(g, "isOwned") || streamability_is_streamable(&ix, g))
 				json_object_array_add(kept, json_object_get(g));
+			else if(is_ps5_platform(g))
+			{
+				// PulseStream: a recent PS5 game can be missing from the
+				// browse scan while it streams fine (the Portal lists it).
+				// Keep it, flagged, instead of hiding it.
+				json_object_object_add(g, "streamUnverified", json_object_new_boolean(1));
+				json_object_array_add(kept, json_object_get(g));
+				CHIAKI_LOGI(log, "[UNIFIED] owned PS5 game kept without streamability proof: %s", cc_json_str(g, "name"));
+			}
 			else
+			{
 				dropped++;
+				CHIAKI_LOGI(log, "[UNIFIED] dropped owned non-streamable: %s", cc_json_str(g, "name"));
+			}
 		}
 		if(dropped > 0)
 			CHIAKI_LOGI(log, "[UNIFIED] streamability gate dropped %d owned non-streamable", dropped);

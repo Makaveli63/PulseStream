@@ -712,8 +712,8 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
       return 'Sony demande un abonnement PlayStation Plus Premium actif pour jouer dans le cloud.';
     }
     if (l.contains('"httpcode":401') || l.contains('unauthorized')) {
-      return 'Sony a refusé d\'ouvrir la partie (non autorisé). Vérifiez que l\'abonnement '
-          'PlayStation Plus Premium est actif, essayez un autre jeu, ou reconnectez-vous à PSN.';
+      return 'Sony refuse pour l\'instant les jeux PS5 du cloud aux applications non officielles '
+          '(Pylux et Asobi aussi, depuis novembre). Les jeux PS4 et PS3 du cloud fonctionnent.';
     }
     if (l.contains('nogameforentitlementid')) {
       return 'Ce jeu n\'est pas disponible en streaming pour ce compte.';
@@ -959,6 +959,17 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     return h > 0 ? '$h h ${m.toString().padLeft(2, '0')}' : '$m min';
   }
 
+  Future<void> _quitGame() async {
+    // option (idea from akira): the console goes to rest mode when the game
+    // is left from here
+    if (state.settings.sleepOnExit && _sessionRunning && !widget.cloud) {
+      core.sleepConsole();
+      state.logs.add(LogLine(3, 'Console mise en mode repos en quittant'));
+      await Future.delayed(const Duration(milliseconds: 700));
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
   Future<void> _openMenu() async {
     _keyboard.reset();
     await showGlassSheet<void>(
@@ -1020,16 +1031,13 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                       caption: 'Données',
                     ),
                     _QuickAction(
-                      icon: _lensOn ? Icons.map_rounded : Icons.map_outlined,
-                      label: 'Carte',
-                      onTap: () => close(() {
-                        setState(() {
-                          _lensOn = !_lensOn;
-                          if (_lensOn && state.settings.lensMode == 0) state.settings.lensMode = state.isMobile ? 1 : 2;
-                        });
-                        state.saveSettings();
-                        _applyDualScreen(true);
-                      }),
+                      icon: Icons.logout_rounded,
+                      label: 'Quitter',
+                      color: G.red,
+                      onTap: () async {
+                        Navigator.pop(ctx);
+                        await _quitGame();
+                      },
                     ),
                     if (!widget.cloud)
                       _QuickAction(
@@ -1054,6 +1062,24 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                     value: _showTouch,
                     onChanged: (v) {
                       setState(() => _showTouch = v);
+                      setSheet(() {});
+                    },
+                  ),
+                ),
+                GlassRow(
+                  icon: _lensOn ? Icons.map_rounded : Icons.map_outlined,
+                  iconColor: const Color(0xFF30D158),
+                  title: 'Carte',
+                  subtitle: 'Agrandir une partie de l’image (mini-carte)',
+                  trailing: GlassSwitch(
+                    value: _lensOn,
+                    onChanged: (v) {
+                      setState(() {
+                        _lensOn = v;
+                        if (_lensOn && state.settings.lensMode == 0) state.settings.lensMode = state.isMobile ? 1 : 2;
+                      });
+                      state.saveSettings();
+                      _applyDualScreen(true);
                       setSheet(() {});
                     },
                   ),
@@ -1134,27 +1160,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
                       ],
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
-                  child: GlassButton(
-                    label: 'Quitter la partie',
-                    icon: Icons.logout_rounded,
-                    prominent: true,
-                    color: G.red,
-                    expand: true,
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      // option (idea from akira): the console goes to rest
-                      // mode when the game is left from here
-                      if (state.settings.sleepOnExit && _sessionRunning && !widget.cloud) {
-                        core.sleepConsole();
-                        state.logs.add(LogLine(3, 'Console mise en mode repos en quittant'));
-                        await Future.delayed(const Duration(milliseconds: 700));
-                      }
-                      if (mounted) Navigator.of(context).pop();
-                    },
-                  ),
-                ),
+                const SizedBox(height: 8),
               ],
             ),
           ),
@@ -1300,8 +1306,10 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
 }
 
 class _QuickAction extends StatelessWidget {
-  const _QuickAction({required this.icon, required this.label, this.onTap, this.active = false, this.caption});
+  const _QuickAction({required this.icon, required this.label, this.onTap, this.active = false, this.caption, this.color});
   final IconData icon;
+  /// Filled tile (e.g. red for "Quitter").
+  final Color? color;
   final String label;
   final VoidCallback? onTap;
   final bool active;
@@ -1317,16 +1325,17 @@ class _QuickAction extends StatelessWidget {
         child: GlassPanel(
           radius: 22,
           shadow: false,
-          tint: active ? G.accent : null,
-          tintStrength: active ? 0.35 : 0.0,
+          tint: color ?? (active ? G.accent : null),
+          tintStrength: color != null ? 0.85 : (active ? 0.35 : 0.0),
           padding: EdgeInsets.symmetric(vertical: caption == null ? 16 : 10),
           child: Column(
             children: [
-              Icon(icon, color: G.label, size: 26),
+              Icon(icon, color: color != null ? Colors.white : G.label, size: 26),
               const SizedBox(height: 8),
               Text(
                 label,
-                style: G.caption.copyWith(color: G.label),
+                style: G.caption.copyWith(color: color != null ? Colors.white : G.label,
+                    fontWeight: color != null ? FontWeight.w700 : null),
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

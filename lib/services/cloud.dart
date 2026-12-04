@@ -18,8 +18,26 @@ class CloudGame {
   String _s(String k) => json[k] as String? ?? '';
   String get productId => _s('productId');
   String get name => _s('name');
-  String get imageUrl => _s('imageUrl');
-  String get landscapeUrl => _s('landscapeImageUrl');
+  String get imageUrl => _s('imageUrl').isNotEmpty ? _s('imageUrl') : _image(const [10, 1, 2, 5]);
+  String get landscapeUrl => _s('landscapeImageUrl').isNotEmpty ? _s('landscapeImageUrl') : _image(const [12, 13, 3]);
+  bool get unverified => json['streamUnverified'] == true;
+
+  /// Sony's "images" list: {type, url}; 10 = cover, 12/13 = landscape.
+  String _image(List<int> types) {
+    final list = json['images'] ?? (json['media'] is Map ? (json['media'] as Map)['images'] : null);
+    if (list is! List) return '';
+    String any = '';
+    for (final t in types) {
+      for (final im in list) {
+        if (im is! Map) continue;
+        final u = (im['url'] as String?) ?? '';
+        if (u.isEmpty) continue;
+        if (any.isEmpty) any = u;
+        if (im['type'] == t || '${im['type']}' == '$t') return u;
+      }
+    }
+    return any;
+  }
   String get category => _s('category'); // owned | streamable | purchaseable
   String get platform => _s('platform'); // ps3 | ps4 | ps5
   bool get owned => json['isOwned'] == true;

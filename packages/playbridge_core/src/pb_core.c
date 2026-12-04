@@ -974,6 +974,11 @@ static bool session_video_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost,
 // chiaki-ng's haptics-to-rumble fallback, so every controller (and the
 // phone itself) still vibrates. Throttled to ~60 updates/s.
 
+bool pb_idr_available(void)
+{
+	return g_session_connected || g_cloud_idr;
+}
+
 void pb_request_idr(void)
 {
 	static uint64_t last_ms = 0;

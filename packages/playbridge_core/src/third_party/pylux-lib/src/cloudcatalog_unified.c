@@ -138,7 +138,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_cloudcatalog_fetch_unified(
 	// build (different contract) is never served as a stale hit.
 	if(!force)
 	{
-		struct json_object *cached = cc_cache_read(log, cache_dir, "unified_catalog_v3", CC_CACHE_TTL_MS);
+		struct json_object *cached = cc_cache_read(log, cache_dir, "unified_catalog_v3pb", CC_CACHE_TTL_MS);
 		if(cached)
 		{
 			struct json_object *sv = NULL;
@@ -152,7 +152,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_cloudcatalog_fetch_unified(
 			}
 			CHIAKI_LOGI(log, "[CACHE] unified schemaVersion %d != %d; refetching",
 				ver, CHIAKI_CLOUDCATALOG_SCHEMA_VERSION);
-			cc_cache_remove(cache_dir, "unified_catalog_v3");
+			cc_cache_remove(cache_dir, "unified_catalog_v3pb");
 			json_object_put(cached);
 		}
 	}
@@ -398,7 +398,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_cloudcatalog_fetch_unified(
 	struct json_object *games = cc_json_arr(env, "games");
 	int total = games ? (int)json_object_array_length(games) : 0;
 	if(total > 0 && !auth_error && apollo_complete && browse_complete && owned_complete)
-		cc_cache_write(log, cache_dir, "unified_catalog_v3", env);
+		cc_cache_write(log, cache_dir, "unified_catalog_v3pb", env);
 
 	ChiakiErrorCode e = finish_ok(out, env);
 
@@ -429,7 +429,7 @@ CHIAKI_EXPORT void chiaki_cloudcatalog_invalidate_cache(const char *cache_dir)
 	// Current keys + legacy keys, so invalidation also purges caches written by
 	// older builds (e.g. the pre-contract unified_catalog_v2).
 	static const char *const keys[] = {
-		"unified_catalog_v3", "ps5_cloud_catalog_v6", "ps5_cloud_library",
+		"unified_catalog_v3pb", "ps5_cloud_catalog_v6", "ps5_cloud_library",
 		"psnow_catalog",
 		"unified_catalog_v2", "unified_catalog_v1",
 		"ps5_cloud_catalog_v5", "ps5_cloud_catalog_v4", "ps5_cloud_catalog_v3",
