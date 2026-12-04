@@ -63,6 +63,7 @@ typedef struct {
 	// diagnostics (Journal every 5 s): packets in, frames out of the
 	// decoder, frames shown, packets skipped waiting for a key frame
 	uint64_t n_in, n_dec, n_shown, n_skip, n_overrun, n_late, stat_ms;
+	uint64_t us_dec, us_draw, us_dec_max, us_draw_max; // time spent decoding / drawing (5 s)
 } PBVideo;
 
 static PBVideo g_video;
@@ -122,11 +123,15 @@ static void video_stats(PBVideo *v)
 	}
 	if(now - v->stat_ms < 5000)
 		return;
-	CHIAKI_LOGI(&pb_log, "Vidéo 5 s : reçues %llu, décodées %llu, affichées %llu, en retard %llu, sautées %llu, débordements %llu (%s)",
+	CHIAKI_LOGI(&pb_log, "Vidéo 5 s : reçues %llu, décodées %llu, affichées %llu, en retard %llu, sautées %llu, débordements %llu, "
+			"décodage %.1f ms (max %.0f), affichage %.1f ms (max %.0f) (%s)",
 			(unsigned long long)v->n_in, (unsigned long long)v->n_dec, (unsigned long long)v->n_shown,
 			(unsigned long long)v->n_late, (unsigned long long)v->n_skip, (unsigned long long)v->n_overrun,
+			v->n_dec ? (double)v->us_dec / (double)v->n_dec / 1000.0 : 0.0, (double)v->us_dec_max / 1000.0,
+			v->n_shown ? (double)v->us_draw / (double)v->n_shown / 1000.0 : 0.0, (double)v->us_draw_max / 1000.0,
 			v->hw_device ? (v->hw_fmt == AV_PIX_FMT_D3D11 ? "d3d11va" : av_get_pix_fmt_name(v->hw_fmt)) : "logiciel");
 	v->n_in = v->n_dec = v->n_shown = v->n_skip = v->n_overrun = v->n_late = 0;
+	v->us_dec = v->us_draw = v->us_dec_max = v->us_draw_max = 0;
 	v->stat_ms = now;
 }
 
@@ -273,6 +278,7 @@ ChiakiErrorCode pb_video_start(const PBVideoParams *params)
 	PBVideo *v = &g_video;
 	av_log_set_callback(pb_av_log);
 	v->n_in = v->n_dec = v->n_shown = v->n_skip = v->n_overrun = v->n_late = 0;
+	v->us_dec = v->us_draw = v->us_dec_max = v->us_draw_max = 0;
 	v->stat_ms = 0;
 #ifdef _WIN32
 	pb_d3d11_reset_pacing();
@@ -542,6 +548,7 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 	}
 	v->pkt->data = buf;
 	v->pkt->size = (int)buf_size;
+	uint64_t t_dec = chiaki_time_now_monotonic_us();
 	int r = avcodec_send_packet(v->ctx, v->pkt);
 	if(r < 0 && r != AVERROR(EAGAIN))
 	{
@@ -559,6 +566,12 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 	while((r = avcodec_receive_frame(v->ctx, v->frame)) == 0)
 	{
 		v->n_dec++;
+		{
+			uint64_t d = chiaki_time_now_monotonic_us() - t_dec;
+			v->us_dec += d;
+			if(d > v->us_dec_max)
+				v->us_dec_max = d;
+		}
 		// Behind? Skip the GPU download and RGBA conversion (the slow part)
 		// of every frame but the newest, so the stream catches up instead of
 		// dropping packets the next frames depend on.
@@ -579,9 +592,14 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 			continue;
 		}
 #ifdef _WIN32
+		uint64_t t_draw = chiaki_time_now_monotonic_us();
 		if(v->frame->format == AV_PIX_FMT_D3D11 && pb_d3d11_device()
 				&& pb_d3d11_present_texture(v->frame->data[0], (int)(intptr_t)v->frame->data[1], v->frame->width, v->frame->height))
 		{
+			uint64_t d = chiaki_time_now_monotonic_us() - t_draw;
+			v->us_draw += d;
+			if(d > v->us_draw_max)
+				v->us_draw_max = d;
 			chiaki_mutex_lock(&v->frame_mutex);
 			v->front_w = v->frame->width;
 			v->front_h = v->frame->height;
