@@ -62,7 +62,7 @@ typedef struct {
 	bool chiaki_codec_h265;
 	// diagnostics (Journal every 5 s): packets in, frames out of the
 	// decoder, frames shown, packets skipped waiting for a key frame
-	uint64_t n_in, n_dec, n_shown, n_skip, n_overrun, stat_ms;
+	uint64_t n_in, n_dec, n_shown, n_skip, n_overrun, n_late, stat_ms;
 } PBVideo;
 
 static PBVideo g_video;
@@ -122,11 +122,11 @@ static void video_stats(PBVideo *v)
 	}
 	if(now - v->stat_ms < 5000)
 		return;
-	CHIAKI_LOGI(&pb_log, "Vidéo 5 s : reçues %llu, décodées %llu, affichées %llu, sautées %llu, débordements %llu (%s)",
+	CHIAKI_LOGI(&pb_log, "Vidéo 5 s : reçues %llu, décodées %llu, affichées %llu, en retard %llu, sautées %llu, débordements %llu (%s)",
 			(unsigned long long)v->n_in, (unsigned long long)v->n_dec, (unsigned long long)v->n_shown,
-			(unsigned long long)v->n_skip, (unsigned long long)v->n_overrun,
+			(unsigned long long)v->n_late, (unsigned long long)v->n_skip, (unsigned long long)v->n_overrun,
 			v->hw_device ? (v->hw_fmt == AV_PIX_FMT_D3D11 ? "d3d11va" : av_get_pix_fmt_name(v->hw_fmt)) : "logiciel");
-	v->n_in = v->n_dec = v->n_shown = v->n_skip = v->n_overrun = 0;
+	v->n_in = v->n_dec = v->n_shown = v->n_skip = v->n_overrun = v->n_late = 0;
 	v->stat_ms = now;
 }
 
@@ -272,7 +272,7 @@ ChiakiErrorCode pb_video_start(const PBVideoParams *params)
 	pb_video_stop();
 	PBVideo *v = &g_video;
 	av_log_set_callback(pb_av_log);
-	v->n_in = v->n_dec = v->n_shown = v->n_skip = v->n_overrun = 0;
+	v->n_in = v->n_dec = v->n_shown = v->n_skip = v->n_overrun = v->n_late = 0;
 	v->stat_ms = 0;
 #ifdef _WIN32
 	pb_d3d11_reset_pacing();
@@ -519,6 +519,14 @@ static bool queue_pending(PBVideo *v)
 	return pending;
 }
 
+static int queue_backlog(PBVideo *v)
+{
+	chiaki_mutex_lock(&v->q_mutex);
+	int n = v->q_count;
+	chiaki_mutex_unlock(&v->q_mutex);
+	return n;
+}
+
 static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 {
 	video_stats(v);
@@ -561,8 +569,12 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 #else
 		const bool gpu_present = false;
 #endif
-		if(!gpu_present && queue_pending(v))
+		// D3D11 too: when the GPU can't keep up (each drawn frame waits for
+		// it), frames pile up here and the picture runs seconds late. Several
+		// frames behind: decode them (cheap) but draw only the newest.
+		if((!gpu_present && queue_pending(v)) || (gpu_present && queue_backlog(v) >= 3))
 		{
+			v->n_late++;
 			av_frame_unref(v->frame);
 			continue;
 		}

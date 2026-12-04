@@ -482,9 +482,27 @@ void publish(int idx, int w, int h, int before = -1)
 	{
 		g_ctx->End(g_done);
 		g_ctx->Flush();
-		auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(40);
+		auto t0 = std::chrono::steady_clock::now();
+		auto until = t0 + std::chrono::milliseconds(40);
 		while(g_ctx->GetData(g_done, nullptr, 0, 0) == S_FALSE && std::chrono::steady_clock::now() < until)
 			std::this_thread::yield();
+		// Journal: the GPU is the bottleneck (upscaling + frame generation
+		// too heavy for this card at this window size).
+		static float worst = 0;
+		static int frames = 0;
+		static auto last_log = t0;
+		float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+		worst = ms > worst ? ms : worst;
+		frames++;
+		if(std::chrono::steady_clock::now() - last_log > std::chrono::seconds(5))
+		{
+			if(worst > 12.0f)
+				CHIAKI_LOGW(&pb_log, "Carte graphique lente : jusqu'à %.0f ms par image (%d images). "
+						"Baisser la mise à l'échelle ou couper la génération d'images.", worst, frames);
+			worst = 0;
+			frames = 0;
+			last_log = std::chrono::steady_clock::now();
+		}
 	}
 	else
 		g_ctx->Flush();
