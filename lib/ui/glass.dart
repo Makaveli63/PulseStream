@@ -13,7 +13,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class G {
-  static const bg = Color(0xFF05070D);
+  static const bg = Color(0xFF1C1C1F); // charcoal, like Asobi
+  static const surface = Color(0xFF26272B); // sheets
+  static const cardBlue = Color(0xFF2C55D3); // console card
   static const accent = Color(0xFF0A84FF); // system blue (dark)
   static const green = Color(0xFF30D158);
   static const orange = Color(0xFFFF9F0A);
@@ -90,10 +92,10 @@ abstract final class G {
   );
   static TextStyle sectionHeader = const TextStyle(
     fontFamily: font,
-    fontSize: 13,
-    fontWeight: FontWeight.w600,
-    letterSpacing: 0.4,
-    color: tertiary,
+    fontSize: 20,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.3,
+    color: Color(0xFF9A9AA2),
   );
 }
 
@@ -111,7 +113,7 @@ class AuroraBackground extends StatefulWidget {
 }
 
 class _AuroraBackgroundState extends State<AuroraBackground> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 40));
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 90));
 
   @override
   void initState() {
@@ -165,57 +167,39 @@ class _AuroraPainter extends CustomPainter {
   final double t;
   final bool classic;
 
-  static const _blobs = [
-    (Color(0xFF1E4BFF), 0.18, 0.15, 0.75),
-    (Color(0xFF7B2FF7), 0.85, 0.20, 0.65),
-    (Color(0xFF00C2A8), 0.75, 0.90, 0.70),
-    (Color(0xFFFF3B8D), 0.10, 0.85, 0.55),
-    (Color(0xFF0091FF), 0.50, 0.55, 0.60),
-  ];
-
+  /// Charcoal backdrop crossed by wide, soft grey waves (Asobi-like).
+  /// Animated mode: the waves drift very slowly.
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = G.bg);
-    final d = math.max(size.width, size.height);
-    if (classic) {
-      // classic: one faint blue glow from the top, nothing moving
-      final c = Offset(size.width * 0.5, -size.height * 0.15);
-      canvas.drawRect(
-        Offset.zero & size,
+    final w = size.width, h = size.height;
+    final phase = 2 * math.pi * t;
+    // (vertical position, amplitude, thickness, opacity)
+    const bands = [(0.12, 0.10, 0.20, 0.07), (0.52, 0.08, 0.26, 0.05), (0.86, 0.09, 0.22, 0.06)];
+    for (var i = 0; i < (classic ? 1 : bands.length); i++) {
+      final (y, amp, thick, alpha) = bands[i];
+      final path = Path();
+      double top(double x) => h * (y + amp * math.sin(x / w * math.pi * 1.2 + phase + i * 1.7)) - x / w * h * 0.08;
+      path.moveTo(0, top(0));
+      for (var x = 0.0; x <= w; x += w / 64) {
+        path.lineTo(x, top(x));
+      }
+      for (var x = w; x >= 0; x -= w / 64) {
+        path.lineTo(x, top(x) + h * thick * (0.75 + 0.25 * math.cos(x / w * math.pi + i)));
+      }
+      path.close();
+      final b = path.getBounds();
+      canvas.drawPath(
+        path,
         Paint()
-          ..shader = ui.Gradient.radial(c, d * 0.8, [
-            const Color(0xFF1E4BFF).withAlpha(70),
-            const Color(0xFF1E4BFF).withAlpha(0),
-          ]),
+          ..shader = ui.Gradient.linear(b.topCenter, b.bottomCenter, [
+            Colors.white.withValues(alpha: 0),
+            Colors.white.withValues(alpha: alpha),
+            Colors.white.withValues(alpha: alpha * 0.6),
+            Colors.white.withValues(alpha: 0),
+          ], const [0, 0.25, 0.7, 1]),
       );
     }
-    for (var i = 0; i < (classic ? 0 : _blobs.length); i++) {
-      final (color, bx, by, r) = _blobs[i];
-      final a = 2 * math.pi * (t + i / _blobs.length);
-      final c = Offset(size.width * (bx + 0.08 * math.sin(a)), size.height * (by + 0.08 * math.cos(a * 1.3)));
-      final radius = d * r * 0.62;
-      canvas.drawRect(
-        Rect.fromCircle(center: c, radius: radius),
-        Paint()
-          ..shader = ui.Gradient.radial(
-            c,
-            radius,
-            [
-              for (final a in const [150, 70, 22, 0]) color.withAlpha(a),
-            ],
-            const [0.0, 0.4, 0.75, 1.0],
-          ),
-      );
-    }
-    // vignette for depth
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()
-        ..shader = ui.Gradient.radial(size.center(Offset.zero), d * 0.75, [
-          Colors.transparent,
-          Colors.black.withValues(alpha: 0.55),
-        ]),
-    );
   }
 
   @override
@@ -604,8 +588,8 @@ class GlassSection extends StatelessWidget {
         children: [
           if (header != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(header!.toUpperCase(), style: G.sectionHeader),
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+              child: Text(header!, style: G.sectionHeader),
             ),
           GlassPanel(radius: 26, shadow: false, child: Column(children: rows)),
           if (footer != null)
@@ -894,7 +878,7 @@ class GlassPage extends StatelessWidget {
           CustomScrollView(
             slivers: [
               SliverToBoxAdapter(child: SizedBox(height: top + 74)),
-              if (title.isNotEmpty || subtitle != null)
+              if (!canPop && (title.isNotEmpty || subtitle != null))
               SliverToBoxAdapter(
                 child: Center(
                   child: ConstrainedBox(
@@ -929,20 +913,51 @@ class GlassPage extends StatelessWidget {
             ],
           ),
           // floating glass controls
+          if (canPop)
+            // pushed page: Asobi-like sheet header, centered title and a
+            // "Terminé" pill on the right
+            Positioned(
+              top: top + 12,
+              left: 16,
+              right: 16,
+              child: SizedBox(
+                height: 52,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 120),
+                      child: Text(
+                        title,
+                        style: G.title.copyWith(fontSize: 20),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: actions.expand((a) => [a, const SizedBox(width: 8)]).toList()..removeLastOrNull(),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: DonePill(onTap: () => Navigator.of(context).maybePop()),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
           Positioned(
             top: top + 14,
             left: 16,
             right: 16,
             child: Row(
               children: [
-                if (canPop)
-                  GlassIconButton(
-                    icon: Icons.arrow_back_ios_new_rounded,
-                    tooltip: 'Retour',
-                    onTap: () => Navigator.of(context).maybePop(),
-                  ),
                 if (leading != null) ...[
-                  if (canPop) const SizedBox(width: 10),
                   Expanded(child: leading!),
                   const SizedBox(width: 12),
                 ] else
@@ -962,6 +977,77 @@ class GlassPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "Terminé" pill closing a sheet (blue, like Asobi's).
+class DonePill extends StatelessWidget {
+  const DonePill({super.key, required this.onTap, this.label = 'Terminé'});
+  final VoidCallback onTap;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Pressable(
+    onTap: onTap,
+    scale: 0.94,
+    child: Container(
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      alignment: Alignment.center,
+      decoration: ShapeDecoration(
+        shape: const StadiumBorder(side: BorderSide(color: Color(0x40FFFFFF))),
+        color: const Color(0xFF4A63C9),
+        shadows: const [BoxShadow(color: Color(0x40000000), blurRadius: 14, offset: Offset(0, 4))],
+      ),
+      child: Text(label, style: G.headline.copyWith(fontSize: 17, color: Colors.white, fontWeight: FontWeight.w700)),
+    ),
+  );
+}
+
+/// Opens [page] as a sheet sliding up over the current screen (settings,
+/// journal, consoles), with rounded top corners like Asobi's.
+Future<T?> pushSheet<T>(BuildContext context, Widget page) {
+  return Navigator.of(context).push<T>(
+    PageRouteBuilder<T>(
+      opaque: false,
+      barrierColor: Colors.black.withValues(alpha: 0.45),
+      barrierDismissible: true,
+      barrierLabel: 'sheet',
+      transitionDuration: const Duration(milliseconds: 380),
+      reverseTransitionDuration: const Duration(milliseconds: 280),
+      pageBuilder: (ctx, _, _) {
+        final top = MediaQuery.paddingOf(ctx).top;
+        return Padding(
+          padding: EdgeInsets.only(top: top + 10),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 900),
+              child: ClipRRect(
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(36)),
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFF2B2D36), G.surface],
+                      stops: [0, 0.3],
+                    ),
+                    border: Border(top: BorderSide(color: Color(0x30FFFFFF))),
+                  ),
+                  child: MediaQuery.removePadding(context: ctx, removeTop: true, child: page),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      transitionsBuilder: (_, anim, _, child) => SlideTransition(
+        position: Tween(begin: const Offset(0, 1), end: Offset.zero)
+            .animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
+        child: child,
+      ),
+    ),
+  );
 }
 
 extension<T> on List<T> {
