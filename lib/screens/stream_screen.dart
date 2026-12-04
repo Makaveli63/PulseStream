@@ -331,6 +331,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
   /// PS Cloud: Sony allocates a server for the game, then streams it.
   Future<void> _startCloud() async {
     final g = widget.cloudGame!;
+    unawaited(state.markCloudPlayed(g.name));
     final cat = CloudCatalog.instance;
     final npsso = state.psnNpsso;
     setState(() {

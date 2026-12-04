@@ -145,6 +145,9 @@ class _AuroraBackgroundState extends State<AuroraBackground> with SingleTickerPr
     return Stack(
       fit: StackFit.expand,
       children: [
+        if (G.backgroundPaused.value)
+          const ColoredBox(color: G.bg)
+        else
         RepaintBoundary(
           child: AnimatedBuilder(
             animation: _c,

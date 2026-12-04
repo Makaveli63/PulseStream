@@ -39,6 +39,7 @@ class AppState extends ChangeNotifier {
   static const _kPsnDuid = 'psn_duid_v1';
   static const _kData = 'data_usage_v1';
   static const _kRecent = 'recent_games_v1';
+  static const _kCloudPlayed = 'cloud_played_v1';
 
   final core = PulseStreamCore.instance;
   late SharedPreferences _prefs;
@@ -781,6 +782,38 @@ class AppState extends ChangeNotifier {
   /// Last game played on the PSN account (shown when nothing else is known).
   GameInfo? accountLastGame;
 
+  static String _gameKey(String name) => name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+  /// Remembers a PS Cloud launch, so the console card keeps showing the
+  /// last game played on the console itself.
+  Future<void> markCloudPlayed(String name) async {
+    final m = _cloudPlayed()..[_gameKey(name)] = DateTime.now().millisecondsSinceEpoch;
+    await _prefs.setString(_kCloudPlayed, jsonEncode(m));
+    if (accountLastGame != null && playedInCloud(accountLastGame!)) {
+      accountLastGame = recentGames.where((r) => !playedInCloud(r)).firstOrNull ?? accountLastGame;
+      notifyListeners();
+    }
+  }
+
+  Map<String, int> _cloudPlayed() {
+    try {
+      return (jsonDecode(_prefs.getString(_kCloudPlayed) ?? '{}') as Map).cast<String, int>();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// True when this PSN "last played" entry comes from a PS Cloud session
+  /// started here (same game, played since then).
+  bool playedInCloud(GameInfo g) {
+    final t = _cloudPlayed()[_gameKey(g.name)];
+    if (t == null) return false;
+    final at = g.playedAt;
+    final start = DateTime.fromMillisecondsSinceEpoch(t);
+    return at == null || (at.isAfter(start.subtract(const Duration(minutes: 10))) &&
+        at.isBefore(start.add(const Duration(hours: 6))));
+  }
+
   Future<void> _resolveArt(RegisteredConsole c) async {
     final g = c.lastGame;
     if (g == null || g.bestImage != null) return;
@@ -818,7 +851,11 @@ class AppState extends ChangeNotifier {
           notifyListeners();
         }
       } catch (_) {}
-      final g = await GameArt.lastPlayedOnAccount(token);
+      var g = await GameArt.lastPlayedOnAccount(token);
+      // a game played in PS Cloud is not the console's last game
+      if (g != null && playedInCloud(g)) {
+        g = recentGames.where((r) => !playedInCloud(r)).firstOrNull ?? g;
+      }
       if (g != null) {
         accountLastGame = g;
         notifyListeners();

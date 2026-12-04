@@ -59,8 +59,11 @@ class HeroBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppState.instance;
     return ListenableBuilder(
-      listenable: Listenable.merge([state, G.background]),
+      listenable: Listenable.merge([state, G.background, G.backgroundPaused]),
       builder: (context, _) {
+        // During a game the video covers it: a full-window blur redrawn on
+        // every video frame halved the frame rate on modest PC graphics.
+        if (G.backgroundPaused.value) return const SizedBox.expand();
         final url = G.background.value == 2 ? null : state.heroGame?.bestImage;
         return IgnorePointer(
           child: AnimatedSwitcher(
