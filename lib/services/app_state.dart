@@ -272,11 +272,14 @@ class AppState extends ChangeNotifier {
         });
         leaf ??= sock.peerCertificate;
         sock.destroy();
-        if (trusted || leaf == null) {
-          logs.add(LogLine(3, 'Certificats : $host ${trusted ? 'reconnu' : 'sans certificat'}'));
+        if (leaf == null) {
+          logs.add(LogLine(3, 'Certificats : $host sans certificat'));
           continue;
         }
-        logs.add(LogLine(2, 'Certificats : $host non reconnu (émetteur ${leaf!.issuer})'));
+        // Even when this connection was trusted, fetch the intermediate: Sony's
+        // servers don't all send the same chain (one may include the
+        // intermediate, the next one not), so the engine can fail just after.
+        logs.add(LogLine(trusted ? 3 : 2, 'Certificats : $host ${trusted ? 'reconnu' : 'non reconnu (émetteur ${leaf!.issuer})'}'));
         // Follow the chain up (intermediate, then its own issuer…) but never
         // add a self-signed root downloaded here: only the phone's roots are trusted.
         var der = leaf!.der as List<int>;
@@ -302,7 +305,8 @@ class AppState extends ChangeNotifier {
           }
           if (_selfSigned(der)) break;
           final pem = _derToPem(der);
-          if (!known.contains(pem.split('\n')[1]) && !pems.contains(pem)) pems.add(pem);
+          if (known.contains(pem.split('\n')[1]) || pems.contains(pem)) continue;
+          pems.add(pem);
           logs.add(LogLine(3, 'Certificats : intermédiaire de $host ajouté ($url)'));
         }
       } catch (e) {
