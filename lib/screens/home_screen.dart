@@ -16,7 +16,6 @@ import '../widgets/stats_overlay.dart';
 import '../widgets/cloud_view.dart';
 import '../widgets/console_card.dart';
 import '../widgets/game_backdrop.dart';
-import '../widgets/stream_settings_sheet.dart';
 import 'logs_screen.dart';
 import 'consoles_screen.dart';
 import 'settings_screen.dart';
@@ -180,6 +179,8 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _push(Widget page) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+
   Future<void> _editConsole(RegisteredConsole c) async {
     final nameCtrl = TextEditingController(text: c.nickname);
     final hostCtrl = TextEditingController(text: c.host);
@@ -265,8 +266,22 @@ class _HomeScreenState extends State<HomeScreen> {
           title: '',
           showBack: false,
           maxWidth: 1240,
-          leading: Center(
-            child: HomeModeTabs(
+          leading: const _DataBanner(),
+          actions: [
+            GlassIconButton(
+              icon: Icons.receipt_long_rounded,
+              tooltip: 'Journal',
+              onTap: () => _push(const LogsScreen()),
+            ),
+            GlassIconButton(
+              icon: Icons.settings_rounded,
+              tooltip: 'Réglages',
+              onTap: () => _push(const SettingsScreen()),
+            ),
+          ],
+          children: [
+            const _UpdateBanner(),
+            HomeModeTabs(
               value: state.settings.homeTab,
               onChanged: (t) {
                 state.settings.homeTab = t;
@@ -274,22 +289,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 setState(() {});
               },
             ),
-          ),
-          children: [
-            const _UpdateBanner(),
-            _Toolbar(
-              onAccount: () => pushSheet(context, const SettingsScreen()),
-              items: [
-                (Icons.add_to_queue_rounded, 'Consoles', () => pushSheet(context, const ConsolesScreen())),
-                (Icons.tune_rounded, 'Réglages du flux', () => showStreamSettingsSheet(context, consoleName: n > 0 ? _lastConsole().nickname : 'Console')),
-                (Icons.data_usage_rounded, 'Données', () => _showData()),
-                (Icons.settings_rounded, 'Réglages', () => pushSheet(context, const SettingsScreen())),
-                (Icons.receipt_long_rounded, 'Journal', () => pushSheet(context, const LogsScreen())),
-                (Icons.info_outline_rounded, 'À propos', () => _showAbout()),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const _TipBanner(),
             const SizedBox(height: 18),
             if (state.settings.homeTab == 1)
               CloudView(onPlay: (g) => _stream(StreamScreen(cloudGame: g)))
@@ -302,7 +301,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: Icons.add_rounded,
                   prominent: true,
                   height: 54,
-                  onTap: () => pushSheet(context, const ConsolesScreen()),
+                  onTap: () => _push(const ConsolesScreen()),
                 ),
               ),
             ] else
@@ -314,7 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisCount: columns,
                   mainAxisSpacing: 18,
                   crossAxisSpacing: 18,
-                  mainAxisExtent: 300,
+                  mainAxisExtent: 262,
                 ),
                 itemCount: n,
                 itemBuilder: (context, i) {
@@ -325,7 +324,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     discovered: viaPsn ? null : state.discoveredFor(c),
                     onPlay: () => _play(c),
                     onWake: () => viaPsn ? _play(c) : _wake(c),
-                    onEdit: () => viaPsn ? pushSheet(context, const ConsolesScreen()) : _editConsole(c),
+                    onEdit: () => viaPsn ? _push(const ConsolesScreen()) : _editConsole(c),
                   );
                 },
               ),
@@ -346,40 +345,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         );
       },
-    );
-  }
-
-  void _showData() {
-    showGlassDialog<void>(
-      context: context,
-      title: 'Données ce mois-ci',
-      content: const _DataBanner(),
-      actions: (ctx) => [GlassButton(label: 'OK', prominent: true, onTap: () => Navigator.pop(ctx))],
-    );
-  }
-
-  void _showAbout() {
-    final build = Updater.current;
-    showGlassDialog<void>(
-      context: context,
-      title: 'PulseStream',
-      content: Text(
-        'Lecture à distance PS5 / PS4 et PS Cloud.\n'
-        '${build > 0 ? 'Build $build · ' : ''}application indépendante, non affiliée à Sony Interactive Entertainment.',
-        style: G.callout,
-        textAlign: TextAlign.center,
-      ),
-      actions: (ctx) => [
-        if (Updater.supported)
-          GlassButton(
-            label: 'Mises à jour',
-            onTap: () {
-              Navigator.pop(ctx);
-              Updater.instance.check(force: true);
-            },
-          ),
-        GlassButton(label: 'OK', prominent: true, onTap: () => Navigator.pop(ctx)),
-      ],
     );
   }
 
@@ -682,154 +647,4 @@ class _DataBanner extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Round account button + pill toolbar of icons (Asobi-like).
-class _Toolbar extends StatelessWidget {
-  const _Toolbar({required this.onAccount, required this.items});
-  final VoidCallback onAccount;
-  final List<(IconData, String, VoidCallback)> items;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = AppState.instance.settings.psnOnlineId;
-    final letter = (name != null && name.isNotEmpty) ? name[0].toUpperCase() : null;
-    const fill = Color(0xFF34353B);
-    const border = BorderSide(color: Color(0x26FFFFFF));
-    return Row(
-      children: [
-        Tooltip(
-          message: name ?? 'Compte PSN',
-          child: Pressable(
-            onTap: onAccount,
-            scale: 0.92,
-            child: Container(
-              width: 62,
-              height: 62,
-              decoration: const ShapeDecoration(
-                shape: CircleBorder(side: border),
-                color: fill,
-                shadows: [BoxShadow(color: Color(0x55000000), blurRadius: 16, offset: Offset(0, 6))],
-              ),
-              padding: const EdgeInsets.all(5),
-              child: Container(
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF4F7BFF), Color(0xFF2236A8)],
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: letter != null
-                    ? Text(letter, style: G.title.copyWith(color: Colors.white, fontSize: 24))
-                    : const Icon(Icons.person_rounded, color: Colors.white, size: 28),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Container(
-            height: 62,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            decoration: const ShapeDecoration(
-              shape: StadiumBorder(side: border),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF3A3B42), Color(0xFF2C2D33), Color(0xFF3A3B42)],
-              ),
-              shadows: [BoxShadow(color: Color(0x55000000), blurRadius: 16, offset: Offset(0, 6))],
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                for (final (icon, tip, onTap) in items)
-                  Tooltip(
-                    message: tip,
-                    child: Pressable(
-                      onTap: onTap,
-                      scale: 0.85,
-                      child: SizedBox(width: 44, height: 50, child: Icon(icon, color: Colors.white, size: 27)),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Rotating tips under the toolbar (light bulb banner).
-class _TipBanner extends StatefulWidget {
-  const _TipBanner();
-
-  @override
-  State<_TipBanner> createState() => _TipBannerState();
-}
-
-class _TipBannerState extends State<_TipBanner> {
-  static const _tips = [
-    'Pour de meilleures performances, branchez votre console en Ethernet plutôt qu\'en wifi.',
-    'Appuyez longuement sur « Réveiller » pour réveiller la console et lancer la partie directement.',
-    'Pendant une partie, touchez l\'écran pour afficher le menu (qualité, carte, quitter…).',
-    'Hors de chez vous, la console est jointe via Internet grâce à votre compte PSN.',
-    'En données mobiles, la qualité baisse d\'elle-même pour économiser votre forfait.',
-    'Dans PS Cloud, les jeux PS4 et PS3 de PlayStation Plus Premium se lancent sans console.',
-    'Une manette DualSense branchée ou en Bluetooth masque la manette tactile.',
-  ];
-  int _i = DateTime.now().minute % _tips.length;
-  Timer? _t;
-
-  @override
-  void initState() {
-    super.initState();
-    _t = Timer.periodic(const Duration(seconds: 9), (_) {
-      if (mounted) setState(() => _i = (_i + 1) % _tips.length);
-    });
-  }
-
-  @override
-  void dispose() {
-    _t?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Pressable(
-    scale: 0.98,
-    onTap: () => setState(() => _i = (_i + 1) % _tips.length),
-    child: Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 18, 14),
-      decoration: ShapeDecoration(
-        shape: RoundedSuperellipseBorder(
-          borderRadius: BorderRadius.circular(26),
-          side: const BorderSide(color: Color(0x30FFFFFF)),
-        ),
-        color: Colors.white.withValues(alpha: 0.06),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.lightbulb_rounded, color: Color(0xFFFFD60A), size: 26),
-          const SizedBox(width: 14),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 350),
-              child: Text(
-                _tips[_i],
-                key: ValueKey(_i),
-                style: G.body.copyWith(fontSize: 15.5, color: G.label.withValues(alpha: 0.85)),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }

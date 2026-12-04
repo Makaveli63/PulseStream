@@ -24,8 +24,8 @@ class HomeModeTabs extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(4),
         decoration: ShapeDecoration(
-          shape: const StadiumBorder(side: BorderSide(color: Color(0x33FFFFFF))),
-          color: const Color(0xFF2A2B30),
+          shape: const StadiumBorder(side: BorderSide(color: Color(0x22FFFFFF))),
+          color: Colors.black.withValues(alpha: 0.35),
           shadows: const [BoxShadow(color: Color(0x55000000), blurRadius: 18, offset: Offset(0, 6))],
         ),
         child: Row(
@@ -42,7 +42,7 @@ class HomeModeTabs extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   decoration: ShapeDecoration(
                     shape: const StadiumBorder(),
-                    color: i == value ? const Color(0xFF3D8BFF) : Colors.transparent,
+                    color: i == value ? G.accent : Colors.transparent,
                     shadows: i == value
                         ? const [BoxShadow(color: Color(0x660A84FF), blurRadius: 14, offset: Offset(0, 4))]
                         : const [],
