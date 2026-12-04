@@ -17,6 +17,7 @@ import '../models/settings.dart';
 import '../ui/glass.dart';
 import 'game_art.dart';
 import 'psn_auth.dart';
+import 'tls_chain.dart';
 import '../util/bytes.dart';
 
 class _SeenHost {
@@ -280,8 +281,25 @@ class AppState extends ChangeNotifier {
         // servers don't all send the same chain (one may include the
         // intermediate, the next one not), so the engine can fail just after.
         logs.add(LogLine(trusted ? 3 : 2, 'Certificats : $host ${trusted ? 'reconnu' : 'non reconnu (émetteur ${leaf!.issuer})'}'));
-        // Follow the chain up (intermediate, then its own issuer…) but never
-        // add a self-signed root downloaded here: only the phone's roots are trusted.
+        // The chain the servers send (several tries: they don't all send it).
+        // Self-signed roots are never added: only the phone's roots are trusted.
+        var haveInter = false;
+        for (var attempt = 0; attempt < 4 && !haveInter; attempt++) {
+          try {
+            final chain = await fetchTlsChain(host);
+            for (final der in chain.skip(1)) {
+              if (_selfSigned(der)) continue;
+              haveInter = true;
+              final pem = _derToPem(der);
+              if (known.contains(pem.split('\n')[1]) || pems.contains(pem)) continue;
+              pems.add(pem);
+              logs.add(LogLine(3, 'Certificats : intermédiaire de $host ajouté (chaîne du serveur)'));
+            }
+          } catch (_) {}
+        }
+        if (haveInter) continue;
+        // Otherwise follow the address written in the certificate (intermediate,
+        // then its own issuer…).
         var der = leaf!.der as List<int>;
         for (var hop = 0; hop < 3; hop++) {
           final url = _aiaIssuerUrl(der);
