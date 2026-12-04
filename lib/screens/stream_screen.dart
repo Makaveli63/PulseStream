@@ -14,6 +14,7 @@ import '../models/console.dart';
 import '../models/settings.dart';
 import '../services/app_state.dart';
 import '../services/cloud.dart';
+import '../services/game_art.dart';
 import '../util/bytes.dart';
 import '../ui/glass.dart';
 import '../widgets/game_backdrop.dart';
@@ -1235,19 +1236,28 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
 
   // ------------------------------------------------------------------ UI
 
+  /// Game shown while connecting to the console: same choice as its card on
+  /// the home screen (the console's last game when its art is known, else
+  /// the last game of the PSN account, else any recent game with art).
+  GameInfo? get _consoleGame {
+    bool art(GameInfo? g) => (g?.bestImage ?? '').startsWith('http');
+    final own = widget.console?.lastGame;
+    return [own, state.accountLastGame, state.heroGame, ...state.recentGames].firstWhere(art, orElse: () => null) ?? own;
+  }
+
   List<Widget> _overlays() => [
     if (_phase == _Phase.connecting || _phase == _Phase.waking)
       _Connecting(
         status: _status,
         progress: _progress,
         ceiling: _ceiling,
-        logo: widget.cloud ? null : (widget.console?.lastGame ?? state.heroGame)?.logoUrl,
+        logo: widget.cloud ? null : _consoleGame?.logoUrl,
         waking: _phase == _Phase.waking,
         name: widget.name,
         ps5: widget.ps5,
         art: widget.cloud
             ? (widget.cloudGame!.landscapeUrl.isNotEmpty ? widget.cloudGame!.landscapeUrl : widget.cloudGame!.imageUrl)
-            : widget.console?.lastGame?.bestImage ?? state.heroGame?.bestImage,
+            : _consoleGame?.bestImage,
       ),
     if (_phase == _Phase.ended)
       _Ended(message: _error ?? 'Session terminée', onRetry: _start, onBack: () => Navigator.of(context).pop()),
