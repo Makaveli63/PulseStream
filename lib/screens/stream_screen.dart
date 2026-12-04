@@ -304,6 +304,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
   bool _viaPsn = false;
   bool _forcePsn = false; // set by the local -> PSN fallback
   bool _triedPsnFallback = false;
+  bool _triedPsnWake = false; // console silent over the Internet: woken once via PSN
   // automatic reconnection after a drop in the middle of a game
   int _reconnects = 0;
   DateTime? _lastConnected;
@@ -618,6 +619,20 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
           // Sony refuses the push websocket (HTTP 403) when the access token
           // is no longer accepted: renew it and try once more.
           if (_viaPsn && (e.get<String>('reason_str') ?? '').contains('PSN Connection Failed')) {
+            // Sony's server accepted us but the console never answered the
+            // session request: it is in rest mode (or busy starting). Wake it
+            // through PSN and try once more.
+            if (_consoleSilent()) {
+              if (!_triedPsnWake && !_everStreamed && _duidHex != null) {
+                _triedPsnWake = true;
+                _wakeOverPsnAndRetry();
+                return;
+              }
+              _fail('La console ne répond pas via Internet. Vérifiez qu\'elle est allumée, ou en mode repos avec '
+                  '« Rester connecté à Internet » et « Activer l\'allumage de la PS5 depuis le réseau » '
+                  '(Paramètres > Système > Économie d\'énergie), et que la Lecture à distance est activée.');
+              return;
+            }
             state.psnDiagnose();
           }
           // Local attempt failed (console not on this network after all):
@@ -901,6 +916,33 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     _resCap = lower;
     showGlassToast(context, 'Connexion faible : passage en ${lower.label}', icon: Icons.network_check_rounded);
     _restartSession();
+  }
+
+  /// The last PSN attempt reached Sony but the console sent nothing back.
+  bool _consoleSilent() {
+    final since = DateTime.now().subtract(const Duration(minutes: 2));
+    return state.logs.reversed.takeWhile((l) => l.time.isAfter(since)).any((l) =>
+        l.message.contains('Timed out waiting for holepunch session start') ||
+        l.message.contains('Timed out waiting for holepunch session messages'));
+  }
+
+  Future<void> _wakeOverPsnAndRetry() async {
+    _sub?.cancel();
+    _statsTimer?.cancel();
+    if (_sessionRunning) core.stopSession();
+    _sessionRunning = false;
+    if (!mounted) return;
+    setState(() {
+      _phase = _Phase.waking;
+      _status = 'La console ne répond pas : réveil via Internet…';
+      _stepTo(0.1, 0.4);
+    });
+    final ok = await state.wakeViaPsn(_duidHex!);
+    if (!mounted) return;
+    setState(() => _status = ok ? 'Réveil envoyé : démarrage de la console…' : 'Nouvel essai…');
+    await Future.delayed(Duration(seconds: ok ? 25 : 3));
+    if (!mounted) return;
+    await _start();
   }
 
   Future<void> _restartSession() async {
