@@ -59,6 +59,8 @@ typedef struct {
 	size_t q_size[PB_VQ_SIZE];
 	int q_head, q_count;
 	bool wait_key; // references lost: skip until the next key frame
+	uint64_t wait_key_ms; // since when (PS Cloud may ignore the request: give up after 2 s)
+	uint64_t n_key; // key frames received (5 s)
 	bool chiaki_codec_h265;
 	// diagnostics (Journal every 5 s): packets in, frames out of the
 	// decoder, frames shown, packets skipped waiting for a key frame
@@ -123,14 +125,14 @@ static void video_stats(PBVideo *v)
 	}
 	if(now - v->stat_ms < 5000)
 		return;
-	CHIAKI_LOGI(&pb_log, "Vidéo 5 s : reçues %llu, décodées %llu, affichées %llu, en retard %llu, sautées %llu, débordements %llu, "
+	CHIAKI_LOGI(&pb_log, "Vidéo 5 s : reçues %llu (clés %llu), décodées %llu, affichées %llu, en retard %llu, sautées %llu, débordements %llu, "
 			"décodage %.1f ms (max %.0f), affichage %.1f ms (max %.0f) (%s)",
-			(unsigned long long)v->n_in, (unsigned long long)v->n_dec, (unsigned long long)v->n_shown,
+			(unsigned long long)v->n_in, (unsigned long long)v->n_key, (unsigned long long)v->n_dec, (unsigned long long)v->n_shown,
 			(unsigned long long)v->n_late, (unsigned long long)v->n_skip, (unsigned long long)v->n_overrun,
 			v->n_dec ? (double)v->us_dec / (double)v->n_dec / 1000.0 : 0.0, (double)v->us_dec_max / 1000.0,
 			v->n_shown ? (double)v->us_draw / (double)v->n_shown / 1000.0 : 0.0, (double)v->us_draw_max / 1000.0,
 			v->hw_device ? (v->hw_fmt == AV_PIX_FMT_D3D11 ? "d3d11va" : av_get_pix_fmt_name(v->hw_fmt)) : "logiciel");
-	v->n_in = v->n_dec = v->n_shown = v->n_skip = v->n_overrun = v->n_late = 0;
+	v->n_in = v->n_dec = v->n_shown = v->n_skip = v->n_overrun = v->n_late = v->n_key = 0;
 	v->us_dec = v->us_draw = v->us_dec_max = v->us_draw_max = 0;
 	v->stat_ms = now;
 }
@@ -533,10 +535,32 @@ static int queue_backlog(PBVideo *v)
 	return n;
 }
 
+/** Still waiting for a key frame? Gives up after 2 s (a server that ignores
+ *  key frame requests would otherwise freeze the picture for good). */
+static bool waiting_key(PBVideo *v)
+{
+	if(!v->wait_key)
+		return false;
+	if(chiaki_time_now_monotonic_ms() - v->wait_key_ms > 2000)
+	{
+		CHIAKI_LOGW(&pb_log, "Pas d'image complète reçue en 2 s : reprise de l'affichage");
+		v->wait_key = false;
+		return false;
+	}
+	return true;
+}
+
+static void start_wait_key(PBVideo *v)
+{
+	if(!v->wait_key)
+		v->wait_key_ms = chiaki_time_now_monotonic_ms();
+	v->wait_key = true;
+}
+
 static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 {
 	video_stats(v);
-	if(v->wait_key)
+	if(waiting_key(v))
 	{
 		if(!is_key_frame(buf, buf_size, v->chiaki_codec_h265))
 		{
@@ -557,7 +581,7 @@ static bool decode_packet(PBVideo *v, uint8_t *buf, size_t buf_size)
 		CHIAKI_LOGW(&pb_log, "avcodec_send_packet: %s", errbuf);
 		if(r != AVERROR_EOF && pb_idr_available())
 		{
-			v->wait_key = true;
+			start_wait_key(v);
 			pb_request_idr();
 		}
 		return false;
@@ -665,8 +689,6 @@ static void queue_clear(PBVideo *v)
 
 bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
 {
-	(void)frames_lost;
-	(void)frame_recovered;
 	(void)user;
 	PBVideo *v = &g_video;
 	if(!v->active)
@@ -675,7 +697,18 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 	// tells chiaki's video receiver this frame is NOT a valid reference, so
 	// after a loss the console is never told to predict from a picture the
 	// decoder doesn't have (that gives blocks of an older image, "smear").
-	if(v->wait_key && !is_key_frame(buf, buf_size, v->chiaki_codec_h265))
+	bool key = is_key_frame(buf, buf_size, v->chiaki_codec_h265);
+	// Frames lost on the way: the next ones are predicted from a picture we
+	// don't have. Keep the last good one on screen until a key frame (asked
+	// for right away), rather than showing smeared, discoloured blocks.
+	if(frames_lost > 0 && !frame_recovered && !key && pb_idr_available())
+	{
+		start_wait_key(v);
+		pb_request_idr();
+	}
+	if(key)
+		v->n_key++;
+	if(waiting_key(v) && !key)
 	{
 		v->n_skip++;
 		pb_request_idr();
@@ -693,7 +726,8 @@ bool pb_video_sample_cb(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool
 		CHIAKI_LOGW(&pb_log, "Video decoder overrun, dropping %d queued frames", v->q_count);
 		queue_clear(v);
 		v->n_overrun++;
-		v->wait_key = pb_idr_available();
+		if(pb_idr_available())
+			start_wait_key(v);
 		pb_request_idr();
 	}
 	v->n_in++;

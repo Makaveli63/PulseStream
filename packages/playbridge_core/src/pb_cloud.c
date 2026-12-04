@@ -16,12 +16,17 @@
 #include <chiaki/controller.h>
 #include <chiaki/log.h>
 #include <chiaki/session.h>
+#include <chiaki/takion.h>
+#include <chiaki/time.h>
 #include <chiaki/thread.h>
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <takion.pb.h>
+#include <pb_encode.h>
 
 #if defined(_WIN32)
 #define PSC_API __declspec(dllexport)
@@ -276,8 +281,37 @@ static void push_controller(const void *state)
 		chiaki_session_set_controller_state(&g_session, (ChiakiControllerState *)state);
 }
 
+/** Asks the cloud server for a key frame (same Takion message as Remote Play):
+ *  after a lost frame the picture is otherwise rebuilt from missing references
+ *  (smeared, purple blocks) until the next key frame. */
+static void request_idr(void)
+{
+	static uint64_t last_ms = 0;
+	static int logged = 0;
+	uint64_t now = chiaki_time_now_monotonic_ms();
+	if(!g_connected || now - last_ms < 300)
+		return;
+	last_ms = now;
+	tkproto_TakionMessage msg = { 0 };
+	msg.type = tkproto_TakionMessage_PayloadType_IDRREQUEST;
+	uint8_t buf[0x10];
+	pb_ostream_t stream = pb_ostream_from_buffer(buf, sizeof(buf));
+	if(!pb_encode(&stream, tkproto_TakionMessage_fields, &msg))
+		return;
+	ChiakiErrorCode err = chiaki_takion_send_message_data(&g_session.stream_connection.takion, 1, 2, buf, stream.bytes_written, NULL);
+	if(logged < 5)
+	{
+		logged++;
+		char line[96];
+		snprintf(line, sizeof(line), "PS Cloud : image complète demandée au serveur (%s)", err == CHIAKI_ERR_SUCCESS ? "envoyé" : "échec");
+		B->log(CHIAKI_LOG_INFO, line);
+	}
+}
+
 static bool video_sample(uint8_t *buf, size_t buf_size, int32_t frames_lost, bool frame_recovered, void *user)
 {
+	if(frames_lost > 0)
+		request_idr();
 	static uint64_t last_rtt = 0;
 	if(g_session.rtt_us != last_rtt)
 	{
@@ -294,7 +328,7 @@ static void event_cb(ChiakiEvent *event, void *user)
 	{
 		case CHIAKI_EVENT_CONNECTED:
 			g_connected = true;
-			B->attach(push_controller, NULL);
+			B->attach(push_controller, request_idr);
 			emit_fmt(PSC_EVENT_SESSION, "{\"type\":\"connected\",\"cloud\":true}");
 			break;
 		case CHIAKI_EVENT_QUIT:

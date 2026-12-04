@@ -492,14 +492,33 @@ void publish(int idx, int w, int h, int before = -1)
 		static int frames = 0;
 		static auto last_log = t0;
 		float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+		static float sum = 0;
 		worst = ms > worst ? ms : worst;
+		sum += ms;
 		frames++;
 		if(std::chrono::steady_clock::now() - last_log > std::chrono::seconds(5))
 		{
+			const float avg = frames ? sum / frames : 0;
 			if(worst > 12.0f)
-				CHIAKI_LOGW(&pb_log, "Carte graphique lente : jusqu'à %.0f ms par image (%d images). "
-						"Baisser la mise à l'échelle ou couper la génération d'images.", worst, frames);
+				CHIAKI_LOGW(&pb_log, "Carte graphique lente : %.1f ms par image en moyenne, jusqu'à %.0f ms (%d images).",
+						avg, worst, frames);
+			// Too slow to keep up with 60 fps: lighten the work by itself,
+			// frame generation first, then the upscaling (until the next stream).
+			if(avg > 9.0f && frames > 30)
+			{
+				if(g_fg_wanted)
+				{
+					g_fg_wanted = false;
+					CHIAKI_LOGW(&pb_log, "Génération d'images coupée : la carte graphique ne suit pas");
+				}
+				else if(g_fsr_w)
+				{
+					g_fsr_w = g_fsr_h = 0;
+					CHIAKI_LOGW(&pb_log, "Mise à l'échelle FSR coupée : la carte graphique ne suit pas");
+				}
+			}
 			worst = 0;
+			sum = 0;
 			frames = 0;
 			last_log = std::chrono::steady_clock::now();
 		}
