@@ -533,7 +533,8 @@ static ChiakiErrorCode gk_step9_authorize(GaikaiCtx *c, ChiakiCloudProvisionResu
 		// noGameForEntitlementId fallback fires when Gaikai rejects an owned entitlement
 		// at authorize (step9), not just at start (step8) -- matches both originals.
 		else if(resp.data) { free(out->error_message); out->error_message = strdup(resp.data); }
-		CHIAKI_LOGE(c->log, "[GAIKAI] step9 authorize http %ld: %s", resp.status_code, resp.data ? resp.data : "");
+		CHIAKI_LOGE(c->log, "[GAIKAI] step9 authorize http %ld: %s (x-gaikai-event: %s, platform %s)", resp.status_code,
+			resp.data ? resp.data : "", ev ? ev : "-", c->pscloud ? "qlite" : "PC");
 		free(ev); cc_http_response_fini(&resp);
 		return CHIAKI_ERR_UNKNOWN;
 	}

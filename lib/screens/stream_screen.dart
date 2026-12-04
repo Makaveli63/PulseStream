@@ -708,6 +708,19 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
 
   static String _cloudMessage(String reason) {
     final l = reason.toLowerCase();
+    if (l.contains('ps_plus_subscription_required')) {
+      return 'Sony demande un abonnement PlayStation Plus Premium actif pour jouer dans le cloud.';
+    }
+    if (l.contains('"httpcode":401') || l.contains('unauthorized')) {
+      return 'Sony a refusé d\'ouvrir la partie (non autorisé). Vérifiez que l\'abonnement '
+          'PlayStation Plus Premium est actif, essayez un autre jeu, ou reconnectez-vous à PSN.';
+    }
+    if (l.contains('nogameforentitlementid')) {
+      return 'Ce jeu n\'est pas disponible en streaming pour ce compte.';
+    }
+    if (l.contains('ping_timeout')) {
+      return 'Aucun centre de données PlayStation ne répond depuis ce réseau.';
+    }
     if (l.contains('authoriz') || l.contains('npsso') || l.contains('expired')) {
       return 'Session PlayStation expirée : reconnectez-vous à PSN dans les Réglages.';
     }
