@@ -131,9 +131,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
             GlassSlider(
               min: 1000,
-              max: 50000,
-              divisions: 49,
-              value: bitrate.toDouble(),
+              max: 100000,
+              divisions: 99,
+              value: bitrate.toDouble().clamp(1000, 100000),
               onChanged: (v) => _update(() => s.bitrateKbps = v.round()),
             ),
             _segmentRow<VideoCodec>(

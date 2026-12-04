@@ -103,7 +103,7 @@ class _StreamSettingsSheetState extends State<_StreamSettingsSheet> {
             (r) => setState(() {
               s.resolution = r;
               if (s.bitrateKbps == 0) return;
-              s.bitrateKbps = s.bitrateKbps.clamp(1000, r == Resolution.p1080 ? 50000 : 30000);
+              s.bitrateKbps = s.bitrateKbps.clamp(1000, r == Resolution.p1080 ? 100000 : 30000);
             }),
           ),
           _segment<int>(
@@ -129,9 +129,9 @@ class _StreamSettingsSheetState extends State<_StreamSettingsSheet> {
           if (manualBitrate)
             GlassSlider(
               min: 1000,
-              max: 50000,
-              divisions: 49,
-              value: s.bitrateKbps.toDouble(),
+              max: 100000,
+              divisions: 99,
+              value: s.bitrateKbps.toDouble().clamp(1000, 100000),
               onChanged: (v) => setState(() => s.bitrateKbps = v.round()),
             ),
           _segment<bool>(
