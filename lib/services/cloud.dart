@@ -18,7 +18,23 @@ class CloudGame {
   String _s(String k) => json[k] as String? ?? '';
   String get productId => _s('productId');
   String get name => _s('name');
-  String get imageUrl => _https(_s('imageUrl').isNotEmpty ? _s('imageUrl') : _image(const [10, 1, 2, 5]));
+  String get imageUrl {
+    final u = _s('imageUrl').isNotEmpty ? _s('imageUrl') : _image(const [10, 1, 2, 5]);
+    return u.isNotEmpty ? _https(u) : storeImage;
+  }
+
+  /// PlayStation Store cover from the product id (public), when the
+  /// catalog has no picture.
+  String get storeImage {
+    final re = RegExp(r'^[A-Z]{2}\d{4}-[A-Z]{4}\d{5}_00-[A-Z0-9]{16}$');
+    final id = [productId, _s('storeProductId'), _s('catalogProductId'), streamIdentifier, entitlementId]
+        .firstWhere(re.hasMatch, orElse: () => '');
+    if (id.isEmpty) return '';
+    final cat = CloudCatalog.instance;
+    final lang = (cat.language.split('-').first).toLowerCase();
+    return 'https://store.playstation.com/store/api/chihiro/00_09_000/container/'
+        '${cat.storeCountry}/${lang.isEmpty ? 'fr' : lang}/999/$id/image?w=480&h=480';
+  }
   String get landscapeUrl =>
       _https(_s('landscapeImageUrl').isNotEmpty ? _s('landscapeImageUrl') : _image(const [12, 13, 3]));
 

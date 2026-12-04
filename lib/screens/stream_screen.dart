@@ -702,6 +702,12 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     final step = m == null ? '' : ' (${m[1]}/${m[2]})';
     String fr() {
       if (l.contains('queue') || l.contains('waiting')) return 'File d\'attente PlayStation : $t';
+      if (l.contains('migrat')) {
+        final pct = RegExp(r'(\d+)\s*%').firstMatch(t)?[1];
+        final att = RegExp(r'attempt (\d+)').firstMatch(l)?[1];
+        return 'Sony prépare vos sauvegardes sur le serveur${pct != null ? ' ($pct %)' : ''}'
+            '${att != null ? ' · essai $att' : ''} : jusqu\'à 4 min la première fois';
+      }
       if (l.contains('license')) return 'Vérification de la licence du jeu…';
       if (l.contains('resolving game')) return 'Recherche du jeu…';
       if (l.contains('lock')) return 'Réservation de la session…';
@@ -716,6 +722,7 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
     }
 
     final s = fr();
+    if (l.contains('migrat')) return s;
     return l.contains('reconnecting') ? '$s (nouvel essai)' : '$s$step';
   }
 

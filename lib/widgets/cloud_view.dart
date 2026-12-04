@@ -327,7 +327,13 @@ class _CloudCard extends StatelessWidget {
                         fit: BoxFit.cover,
                         errorBuilder: (_, e, _) {
                           CloudCatalog.instance.imageFailed(img, e);
-                          return _fallback();
+                          final alt = game.storeImage;
+                          if (alt.isEmpty || alt == img) return _fallback();
+                          return Image(
+                            image: ResizeImage.resizeIfNeeded(360, null, gameImageProvider(alt)),
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => _fallback(),
+                          );
                         },
                       )
                     else
