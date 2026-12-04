@@ -71,10 +71,8 @@ flutter:
     - assets/icon/app_icon.png
     - assets/icon/app_icon_light.png
     - assets/icon/app_icon_dark.png
-    - assets/icon/app_icon_sunset.png
     - assets/icon/app_icon_light.ico
     - assets/icon/app_icon_dark.ico
-    - assets/icon/app_icon_sunset.ico
     - assets/certs/cacert.pem
   shaders:
     - shaders/super_resolution.frag

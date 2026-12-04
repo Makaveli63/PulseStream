@@ -38,6 +38,8 @@ class AppSettings {
     s.gpuRender = j['gpu_render'] as bool? ?? true;
     final icon = j['app_icon'] as String?;
     s.appIcon = appIcons.contains(icon) ? icon! : 'light';
+    // The former 'sunset' icon no longer exists: put the phone back on the default one
+    s.legacyIcon = icon == 'sunset';
     s.audioEnabled = j['audio'] as bool? ?? true;
     s.volume = (j['volume'] as num?)?.toDouble() ?? 1.0;
     s.audioBufferMs = j['audio_buffer'] as int? ?? 60;
@@ -124,8 +126,9 @@ class AppSettings {
 
   /// App icon: 'light' (white controller), 'sunset' (black), 'dark' (night).
   String appIcon = 'light';
-  static const appIcons = ['light', 'sunset', 'dark'];
-  static const appIconLabels = {'light': 'Noire', 'sunset': 'Néon bleu', 'dark': 'Blanche'};
+  bool legacyIcon = false;
+  static const appIcons = ['light', 'dark'];
+  static const appIconLabels = {'light': 'Claire', 'dark': 'Sombre'};
   bool audioEnabled = true;
   double volume = 1.0;
   int audioBufferMs = 60;

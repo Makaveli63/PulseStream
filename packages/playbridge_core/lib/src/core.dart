@@ -625,8 +625,8 @@ class PulseStreamCore {
     }
   }
 
-  /// App icon: 'light' (white controller), 'sunset' (black controller) or
-  /// 'dark' (night). Home-screen icon on iOS/Android, window icon on PC.
+  /// App icon: 'light' (white controller) or 'dark' (black controller on
+  /// blue). Home-screen icon on iOS/Android, window icon on PC.
   Future<bool> setAppIcon(String variant) async {
     try {
       return await _channel.invokeMethod<bool>('setAppIcon', variant) ?? false;

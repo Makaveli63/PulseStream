@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-# Exports the rendered icons (see make_icons.py) to every platform.
-# Run from the repository root after render.js.
+# Exports the icons cut by from_photo.py to every platform (run from the repository root).
 import glob
 import os
 from PIL import Image
@@ -10,7 +9,7 @@ B = 'build/icons/'
 RES = 'android/app/src/main/res/'
 DPI = {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}
 # variant -> (svg name, android suffix, app asset name)
-V = {'light': ('icon', ''), 'sunset': ('icon_sunset', '_sunset'), 'dark': ('icon_dark', '_dark')}
+V = {'light': ('icon', ''), 'dark': ('icon_dark', '_dark')}
 
 for var, (name, suf) in V.items():
     rounded = Image.open(A + name + '.png').convert('RGBA')
@@ -30,8 +29,7 @@ for var, (name, suf) in V.items():
             sz = Image.open(f).size
             square.resize(sz, Image.LANCZOS).save(f)
     else:
-        cat = 'AppIconDark' if var == 'dark' else 'AppIconSunset'
-        square.resize((1024, 1024), Image.LANCZOS).save(f'ios/Runner/Assets.xcassets/{cat}.appiconset/icon-1024.png')
+        square.resize((1024, 1024), Image.LANCZOS).save(f'ios/Runner/Assets.xcassets/AppIconDark.appiconset/icon-1024.png')
 for f in glob.glob(A + 'icon*.png'):
     os.remove(f)
 print('ok')

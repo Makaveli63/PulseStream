@@ -429,9 +429,9 @@ static void PBWidgetServe(void) {
   } else if ([m isEqualToString:@"appGroupId"]) {
     result([PlaybridgeCorePlugin appGroupId]);
   } else if ([m isEqualToString:@"setAppIcon"]) {
-    // Alternate icons from the asset catalog (AppIconDark, AppIconSunset).
+    // Alternate icons from the asset catalog (AppIconDark).
     NSString *v = [call.arguments isKindOfClass:[NSString class]] ? call.arguments : @"light";
-    NSString *name = [v isEqualToString:@"dark"] ? @"AppIconDark" : ([v isEqualToString:@"sunset"] ? @"AppIconSunset" : nil);
+    NSString *name = [v isEqualToString:@"dark"] ? @"AppIconDark" : nil;
     UIApplication *app = UIApplication.sharedApplication;
     if (!app.supportsAlternateIcons) {
       result(@NO);

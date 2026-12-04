@@ -132,7 +132,8 @@ class PlaybridgeCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Act
             }
             "connectedGamepads" -> result.success(PlaybridgeGamepad.connectedGamepads())
             "setAppIcon" -> {
-                // One launcher alias per icon (IconLight / IconDark / IconSunset):
+                // One launcher alias per icon (IconLight / IconDark; IconSunset is kept
+                // with the light icon so phones that had it enabled keep a launcher entry):
                 // enable the chosen one, disable the others.
                 val variant = (call.arguments as? String) ?: "light"
                 val wanted = "Icon" + variant.replaceFirstChar { it.uppercase() }
