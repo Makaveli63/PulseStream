@@ -698,12 +698,25 @@ class _StreamScreenState extends State<StreamScreen> with WidgetsBindingObserver
   /// Pylux reports its steps in English: the usual ones in French.
   static String _cloudStep(String t) {
     final l = t.toLowerCase();
-    if (l.contains('queue') || l.contains('waiting')) return 'File d\'attente PlayStation : $t';
-    if (l.contains('authori') || l.contains('sign')) return 'Vérification du compte PlayStation Plus…';
-    if (l.contains('datacenter') || l.contains('ping')) return 'Choix du centre de données le plus proche…';
-    if (l.contains('alloc')) return 'Réservation d\'un serveur PlayStation…';
-    if (l.contains('launch') || l.contains('start')) return 'Lancement du jeu…';
-    return t.isEmpty ? 'Préparation…' : t;
+    final m = RegExp(r'step (\d+) of (\d+)').firstMatch(l);
+    final step = m == null ? '' : ' (${m[1]}/${m[2]})';
+    String fr() {
+      if (l.contains('queue') || l.contains('waiting')) return 'File d\'attente PlayStation : $t';
+      if (l.contains('license')) return 'Vérification de la licence du jeu…';
+      if (l.contains('resolving game')) return 'Recherche du jeu…';
+      if (l.contains('lock')) return 'Réservation de la session…';
+      if (l.contains('datacenter') || l.contains('ping')) return 'Choix du centre de données le plus proche…';
+      if (l.contains('alloc')) return 'Réservation d\'un serveur PlayStation…';
+      if (l.contains('authori') || l.contains('auth') || l.contains('token') || l.contains('client id') ||
+          l.contains('configuration') || l.contains('sign')) {
+        return 'Connexion à PlayStation Plus…';
+      }
+      if (l.contains('session') || l.contains('launch') || l.contains('start')) return 'Ouverture de la session…';
+      return t.isEmpty ? 'Préparation…' : t;
+    }
+
+    final s = fr();
+    return l.contains('reconnecting') ? '$s (nouvel essai)' : '$s$step';
   }
 
   static String _cloudMessage(String reason) {

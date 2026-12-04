@@ -18,8 +18,12 @@ class CloudGame {
   String _s(String k) => json[k] as String? ?? '';
   String get productId => _s('productId');
   String get name => _s('name');
-  String get imageUrl => _s('imageUrl').isNotEmpty ? _s('imageUrl') : _image(const [10, 1, 2, 5]);
-  String get landscapeUrl => _s('landscapeImageUrl').isNotEmpty ? _s('landscapeImageUrl') : _image(const [12, 13, 3]);
+  String get imageUrl => _https(_s('imageUrl').isNotEmpty ? _s('imageUrl') : _image(const [10, 1, 2, 5]));
+  String get landscapeUrl =>
+      _https(_s('landscapeImageUrl').isNotEmpty ? _s('landscapeImageUrl') : _image(const [12, 13, 3]));
+
+  /// iOS refuses plain http images (App Transport Security).
+  static String _https(String u) => u.startsWith('http://') ? 'https://${u.substring(7)}' : u;
   bool get unverified => json['streamUnverified'] == true;
 
   /// Sony's "images" list: {type, url}; 10 = cover, 12/13 = landscape.
@@ -122,12 +126,32 @@ class CloudCatalog extends ChangeNotifier {
         foreign = data['nativeMode'] == false && region.isNotEmpty;
         loadedAt = DateTime.now();
         loading = false;
+        _logImages();
         notifyListeners();
       case 'catalog_error':
         loading = false;
         error = e['error'] as String? ?? 'Erreur inconnue';
         notifyListeners();
     }
+  }
+
+  /// Journal: how many covers the catalog has, with one sample, to
+  /// diagnose empty cards.
+  void _logImages() {
+    final withImg = games.where((g) => g.imageUrl.isNotEmpty || g.landscapeUrl.isNotEmpty).toList();
+    final sample = withImg.isNotEmpty ? withImg.first.imageUrl : '';
+    var keys = '';
+    if (withImg.isEmpty && games.isNotEmpty) keys = ' · champs : ${games.first.json.keys.take(30).join(', ')}';
+    _state.logs.add(LogLine(3, 'PS Cloud : ${games.length} jeux, ${withImg.length} avec jaquette'
+        '${sample.isEmpty ? '' : ' (ex. $sample)'}$keys'));
+  }
+
+  int _imageErrors = 0;
+
+  /// Journal: the first cover that fails to load.
+  void imageFailed(String url, Object error) {
+    if (_imageErrors++ >= 2) return;
+    _state.logs.add(LogLine(2, 'PS Cloud : jaquette non chargée $url ($error)'));
   }
 
   List<CloudGame> filtered(CloudFilter f, String query) {
